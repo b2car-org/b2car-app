@@ -41,17 +41,21 @@ export default function DiscountInput({
     }
   }, [descuento, subtotal]);
 
-  const handleToggleMode = () => {
+  const handleSelectMode = (newMode: DiscountMode) => {
     if (disabled) return;
-    const nextMode = mode === "amount" ? "percent" : "amount";
-    setMode(nextMode);
-    if (nextMode === "percent") {
+    const targetMode = newMode === mode ? (mode === "amount" ? "percent" : "amount") : newMode;
+    setMode(targetMode);
+    if (targetMode === "percent") {
       if (subtotal > 0 && descuento > 0) {
         setPercentVal(Math.round((descuento / subtotal) * 10000) / 100);
       } else {
         setPercentVal(0);
       }
     }
+  };
+
+  const handleToggleMode = () => {
+    handleSelectMode(mode === "amount" ? "percent" : "amount");
   };
 
   const handlePercentChange = (pct: number) => {
@@ -76,65 +80,106 @@ export default function DiscountInput({
         display: "inline-flex",
         alignItems: "center",
         position: "relative",
-        borderRadius: 6,
-        gap: 2,
+        borderRadius: 8,
+        border: `1px solid ${COLOR.BORDER.DEFAULT}`,
+        backgroundColor: "#ffffff",
+        padding: "2px 4px",
+        gap: 3,
+        height: 38,
+        boxSizing: "border-box",
+        minWidth: 105,
+        width: "100%",
         ...style,
       }}
       data-testid={dataTestId}
     >
-      <button
-        type="button"
-        disabled={disabled}
-        onClick={handleToggleMode}
-        title={mode === "amount" ? "Cambiar a porcentaje (%)" : "Cambiar a monto ($)"}
+      <div
         style={{
-          border: `1px solid ${COLOR.BORDER.DEFAULT}`,
-          background: COLOR.BACKGROUND.SECONDARY,
-          color: mode === "percent" ? COLOR.ACCENT.PRIMARY : COLOR.TEXT.SECONDARY,
-          fontWeight: 700,
-          fontSize: compact ? 11 : 12,
-          padding: "2px 6px",
-          borderRadius: 4,
-          cursor: disabled ? "not-allowed" : "pointer",
-          userSelect: "none",
-          display: "flex",
+          display: "inline-flex",
           alignItems: "center",
-          justifyContent: "center",
-          height: compact ? 26 : 30,
+          backgroundColor: COLOR.BACKGROUND.PRIMARY,
+          borderRadius: 6,
+          padding: 2,
+          gap: 1,
+          flexShrink: 0,
         }}
       >
-        {mode === "amount" ? "$" : "%"}
-      </button>
+        <button
+          type="button"
+          disabled={disabled}
+          onClick={() => handleSelectMode("percent")}
+          aria-label="%"
+          title="Descuento en porcentaje (%)"
+          style={{
+            border: "none",
+            backgroundColor: mode === "percent" ? "#ffffff" : "transparent",
+            color: mode === "percent" ? COLOR.ACCENT.PRIMARY : COLOR.TEXT.SECONDARY,
+            boxShadow: mode === "percent" ? "0 1px 2px rgba(0,0,0,0.08)" : "none",
+            fontWeight: 700,
+            fontSize: 11,
+            padding: "2px 5px",
+            borderRadius: 4,
+            cursor: disabled ? "not-allowed" : "pointer",
+            userSelect: "none",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            height: 26,
+            transition: "all 150ms ease",
+          }}
+        >
+          %
+        </button>
+        <button
+          type="button"
+          disabled={disabled}
+          onClick={() => handleSelectMode("amount")}
+          aria-label="$"
+          title="Descuento en monto ($)"
+          style={{
+            border: "none",
+            backgroundColor: mode === "amount" ? "#ffffff" : "transparent",
+            color: mode === "amount" ? COLOR.ACCENT.PRIMARY : COLOR.TEXT.SECONDARY,
+            boxShadow: mode === "amount" ? "0 1px 2px rgba(0,0,0,0.08)" : "none",
+            fontWeight: 700,
+            fontSize: 11,
+            padding: "2px 5px",
+            borderRadius: 4,
+            cursor: disabled ? "not-allowed" : "pointer",
+            userSelect: "none",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            height: 26,
+            transition: "all 150ms ease",
+          }}
+        >
+          $
+        </button>
+      </div>
 
-      {mode === "amount" ? (
-        <NumberInput
-          value={descuento}
-          onValueChange={handleAmountChange}
-          minValue={0}
-          allowDecimals
-          disabled={disabled}
-          aria-label={ariaLabel}
-          style={{
-            minWidth: compact ? 50 : 65,
-            width: "100%",
-            ...inputStyle,
-          }}
-        />
-      ) : (
-        <NumberInput
-          value={percentVal}
-          onValueChange={handlePercentChange}
-          minValue={0}
-          allowDecimals
-          disabled={disabled}
-          aria-label={`${ariaLabel} porcentaje`}
-          style={{
-            minWidth: compact ? 50 : 65,
-            width: "100%",
-            ...inputStyle,
-          }}
-        />
-      )}
+      <NumberInput
+        value={mode === "amount" ? descuento : percentVal}
+        onValueChange={mode === "amount" ? handleAmountChange : handlePercentChange}
+        minValue={0}
+        allowDecimals
+        disabled={disabled}
+        aria-label={mode === "amount" ? ariaLabel : `${ariaLabel} porcentaje`}
+        style={{
+          border: "none",
+          backgroundColor: "transparent",
+          boxShadow: "none",
+          padding: "0 4px",
+          height: "100%",
+          fontSize: 13,
+          fontWeight: 600,
+          textAlign: "right",
+          color: COLOR.TEXT.PRIMARY,
+          minWidth: 45,
+          width: "100%",
+          ...inputStyle,
+        }}
+      />
     </div>
   );
 }

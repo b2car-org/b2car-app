@@ -35,7 +35,8 @@ export default function NewProductLineaCard({
   const qty = safeInt(draft.qty);
   const saleUnit = safeNumber(draft.saleUnit);
   const descuento = safeNumber(draft.descuento);
-  const totalText = formatMoney(Math.max(0, qty * saleUnit - descuento));
+  const subtotal = qty * saleUnit;
+  const totalText = formatMoney(Math.max(0, subtotal - descuento));
 
   const confirmEnabled = interactionEnabled && validation.ok && !submitting;
   const cancelEnabled = interactionEnabled && !submitting;
@@ -45,6 +46,8 @@ export default function NewProductLineaCard({
       kind="repuestos"
       isEditing={true}
       total={totalText}
+      subtotal={subtotal}
+      descuento={descuento}
       submitting={submitting}
       canConfirm={confirmEnabled}
       canCancel={cancelEnabled}

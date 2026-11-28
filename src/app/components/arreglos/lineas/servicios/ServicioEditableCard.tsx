@@ -1,6 +1,6 @@
 "use client";
 
-import { calcLineTotal } from "@/lib/calcLineTotal";
+import { calcLineTotal, calcLineSubtotal } from "@/lib/calcLineTotal";
 import { Permission } from "@/lib/permissions";
 import { useTenant } from "@/app/providers/TenantProvider";
 import LineaCardShell from "@/app/components/arreglos/lineas/shared/LineaCardShell";
@@ -57,6 +57,12 @@ export default function ServicioEditableCard({
   const confirmEnabled = canInteract && validation.ok && !submitting;
   const cancelEnabled = canInteract && !submitting;
 
+  const subtotal = calcLineSubtotal({
+    cantidad: draft.cantidad,
+    horas_facturadas: draft.horasFacturadas,
+    precio_hora_facturada: draft.precioHoraFacturada,
+  });
+
   const total = calcLineTotal({
     cantidad: draft.cantidad,
     horas_facturadas: draft.horasFacturadas,
@@ -70,6 +76,8 @@ export default function ServicioEditableCard({
       kind="servicios"
       isEditing={true}
       total={total}
+      subtotal={subtotal}
+      descuento={draft.descuento}
       submitting={submitting}
       canConfirm={confirmEnabled}
       canCancel={cancelEnabled}

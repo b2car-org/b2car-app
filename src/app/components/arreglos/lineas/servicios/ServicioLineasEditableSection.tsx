@@ -18,7 +18,7 @@ import ServicioEditableFields from "./ServicioEditableFields";
 import type { ServicioEditableCardDraft } from "./ServicioEditableCard";
 import { useTenant } from "@/app/providers/TenantProvider";
 import { Permission } from "@/lib/permissions";
-import { calcLineTotal } from "@/lib/calcLineTotal";
+import { calcLineTotal, calcLineSubtotal } from "@/lib/calcLineTotal";
 import { hasAtMostDecimalPlaces } from "@/lib/numbers";
 import { MAX_DETALLE_ARREGLO_DESCRIPCION_LENGTH } from "@/lib/arreglos";
 
@@ -207,11 +207,17 @@ export default function ServicioLineasEditableSection({
     const validation = validateCurrent();
     const confirmEnabled = canInteract && validation.ok && !submitting;
     const cancelEnabled = canInteract && !submitting;
+    const currentDraftSubtotal = calcLineSubtotal({
+      cantidad: draft.cantidad,
+      horas_facturadas: draft.horasFacturadas,
+      precio_hora_facturada: draft.precioHoraFacturada,
+    });
+    const currentDraftDescuento = draft.descuento || 0;
     const currentDraftTotal = calcLineTotal({
       cantidad: draft.cantidad,
       horas_facturadas: draft.horasFacturadas,
       precio_hora_facturada: draft.precioHoraFacturada,
-      descuento: draft.descuento || 0,
+      descuento: currentDraftDescuento,
     });
 
     const effectiveLaborRate = draft.valorHoraEmpleado.trim() === ""
@@ -269,6 +275,8 @@ export default function ServicioLineasEditableSection({
           kind="servicios"
           isEditing={true}
           total={currentDraftTotal}
+          subtotal={currentDraftSubtotal}
+          descuento={currentDraftDescuento}
           submitting={submitting}
           canConfirm={confirmEnabled}
           canCancel={cancelEnabled}
@@ -306,8 +314,8 @@ export default function ServicioLineasEditableSection({
         horasFacturadas={item.horasFacturadas}
         horasTrabajadas={item.horasTrabajadas}
         valorHoraEmpleado={item.valorHoraEmpleado}
-        subtotal={item.subtotal}
-        descuento={item.descuento}
+        subtotal={editingId === item.id ? currentDraftSubtotal : item.subtotal}
+        descuento={editingId === item.id ? currentDraftDescuento : item.descuento}
         onEdit={() => startEdit(item)}
         onDelete={() => onDelete(item.id)}
         canInteract={canInteract && !isEditing}

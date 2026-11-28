@@ -124,6 +124,33 @@ export default function LineaCardShell({
       ? formatArs(total, { maxDecimals: 2, minDecimals: 0 })
       : total;
 
+  const parsedDiscount = descuento != null ? Number(descuento) || 0 : 0;
+  const rawSubtotal = subtotal != null ? Number(subtotal) || 0 : 0;
+  const numTotal = typeof total === "number" ? total : null;
+
+  const discountAmount =
+    parsedDiscount > 0
+      ? parsedDiscount
+      : rawSubtotal > 0 && numTotal != null && rawSubtotal > numTotal
+      ? rawSubtotal - numTotal
+      : 0;
+
+  const finalSubtotal =
+    rawSubtotal > 0
+      ? rawSubtotal
+      : numTotal != null
+      ? numTotal + discountAmount
+      : 0;
+
+  const discountPct =
+    finalSubtotal > 0 && discountAmount > 0
+      ? Math.round((discountAmount / finalSubtotal) * 10000) / 100
+      : 0;
+  const formattedDiscountPct =
+    discountPct % 1 === 0 ? discountPct.toFixed(0) : discountPct.toFixed(1);
+  const formattedSubtotal = formatArs(finalSubtotal, { maxDecimals: 2, minDecimals: 0 });
+  const formattedDiscount = formatArs(discountAmount, { maxDecimals: 2, minDecimals: 0 });
+
   return (
     <Card css={shellStyles.card} id={cardId}>
       <div css={shellStyles.row}>
@@ -142,7 +169,19 @@ export default function LineaCardShell({
 
             <Can permission={Permission.ArreglosPreciosView}>
               <div css={shellStyles.totalInline}>
-                <span css={shellStyles.totalText}>{formattedTotal}</span>
+                {discountAmount > 0 ? (
+                  <div css={shellStyles.priceContainer}>
+                    <div css={shellStyles.priceRow}>
+                      <span css={shellStyles.strikethroughPrice}>{formattedSubtotal}</span>
+                      <span css={shellStyles.totalText}>{formattedTotal}</span>
+                    </div>
+                    <div css={shellStyles.discountLabel}>
+                      -{formattedDiscountPct}% (-{formattedDiscount})
+                    </div>
+                  </div>
+                ) : (
+                  <span css={shellStyles.totalText}>{formattedTotal}</span>
+                )}
               </div>
             </Can>
           </div>
@@ -262,11 +301,40 @@ const shellStyles = {
       width: "100%",
     },
   }),
+  priceContainer: css({
+    display: "flex",
+    flexDirection: "column",
+    alignItems: "flex-end",
+    justifyContent: "center",
+    lineHeight: 1.15,
+  }),
+  priceRow: css({
+    display: "flex",
+    alignItems: "baseline",
+    gap: 6,
+    lineHeight: 1.15,
+  }),
+  strikethroughPrice: css({
+    fontSize: 13,
+    fontWeight: 500,
+    color: "#6b7280",
+    textDecoration: "line-through",
+    lineHeight: 1.15,
+  }),
   totalText: css({
-    fontSize: 16,
+    fontSize: 17,
     fontWeight: 700,
     color: COLOR.TEXT.PRIMARY,
     whiteSpace: "nowrap",
+    lineHeight: 1.15,
+  }),
+  discountLabel: css({
+    fontSize: 12,
+    fontWeight: 700,
+    color: COLOR.SEMANTIC.SUCCESS,
+    marginTop: 1,
+    whiteSpace: "nowrap",
+    lineHeight: 1.15,
   }),
   bodyBottom: css({
     display: "flex",

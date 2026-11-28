@@ -728,8 +728,8 @@ const stylesModal = {
     color: COLOR.TEXT.SECONDARY,
   },
   descuentoLabel: {
-    color: COLOR.STATUS.WARNING.TEXT,
-    fontWeight: 600,
+    color: COLOR.SEMANTIC.SUCCESS,
+    fontWeight: 700,
   },
   ivaLabel: {
     color: COLOR.TEXT.SECONDARY,

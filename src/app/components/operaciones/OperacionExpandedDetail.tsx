@@ -27,6 +27,23 @@ export default function OperacionExpandedDetail({
   const hasObservaciones = isAllowedTipo && Boolean(operacion.observaciones?.trim());
   const isVenta = operacion.tipo === "VENTA";
 
+  const subtotalLineas = (operacion.lineas ?? []).reduce(
+    (acc, l) => acc + (l.subtotal ?? (l.cantidad || 0) * (l.monto_unitario || 0)),
+    0
+  );
+  const descuentoLineas = (operacion.lineas ?? []).reduce(
+    (acc, l) => acc + (l.descuento ?? 0),
+    0
+  );
+  const totalDescuento =
+    operacion.descuento != null && operacion.descuento > 0
+      ? operacion.descuento
+      : descuentoLineas;
+  const subtotalOperacion = operacion.subtotal ?? subtotalLineas;
+  const totalOperacion =
+    operacion.monto_total ?? Math.max(0, subtotalOperacion - totalDescuento);
+  const hasDiscount = totalDescuento > 0;
+
   if (isMovimientoFinanciero) {
     return (
       <div style={styles.expandedExpense}>
@@ -59,6 +76,12 @@ export default function OperacionExpandedDetail({
         const subtotal = linea.subtotal ?? ((linea.cantidad || 0) * (linea.monto_unitario || 0));
         const descuento = linea.descuento ?? 0;
         const total = linea.total ?? Math.max(0, subtotal - descuento);
+        const discountPct =
+          subtotal > 0 && descuento > 0
+            ? Math.round((descuento / subtotal) * 10000) / 100
+            : 0;
+        const formattedDiscountPct =
+          discountPct % 1 === 0 ? discountPct.toFixed(0) : discountPct.toFixed(1);
 
         const tieneEntregaParcial =
           operacion.estado_stock !== "ENTREGADO" &&
@@ -71,9 +94,14 @@ export default function OperacionExpandedDetail({
             <div style={styles.expandedLeft}>
               <div style={styles.expandedProductName}>
                 <span>{productName}</span>
-                <span style={styles.expandedProductMeta}>
-                  {productCode ? ` · ${productCode}` : ""}
-                </span>
+                {productCode ? (
+                  <span style={styles.expandedProductMeta}>
+                    {" · "}{productCode}
+                  </span>
+                ) : null}
+              </div>
+              <div style={styles.expandedProductSubtitle}>
+                {linea.cantidad} x {formatArs(linea.monto_unitario)}
               </div>
               {tieneEntregaParcial && (
                 <div style={styles.cumplimientoMeta}>
@@ -82,36 +110,40 @@ export default function OperacionExpandedDetail({
               )}
             </div>
             <div style={styles.expandedRight}>
-              <div style={styles.expandedQty}>x{linea.cantidad}</div>
-              <div style={styles.expandedUnit}>
-                {formatArs(linea.monto_unitario)}
-              </div>
-              <div style={{ textAlign: "right" }}>
-                <div style={styles.expandedTotal}>{formatArs(total)}</div>
-                {descuento > 0 && (
-                  <div style={{ fontSize: 11, color: COLOR.TEXT.SECONDARY, marginTop: 2 }}>
-                    <span style={{ textDecoration: "line-through", marginRight: 4 }}>
+              {descuento > 0 ? (
+                <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", lineHeight: 1.15 }}>
+                  <div style={{ display: "flex", alignItems: "baseline", gap: 6, lineHeight: 1.15 }}>
+                    <span style={{ textDecoration: "line-through", color: "#6b7280", fontSize: 13, fontWeight: 500 }}>
                       {formatArs(subtotal)}
                     </span>
-                    <span style={{ color: COLOR.STATUS.WARNING.TEXT, fontWeight: 600 }}>
-                      -{formatArs(descuento)}
-                    </span>
+                    <strong style={styles.expandedTotal}>{formatArs(total)}</strong>
                   </div>
-                )}
-              </div>
+                  <div style={{ fontSize: 12, color: COLOR.SEMANTIC.SUCCESS, fontWeight: 700, marginTop: 2 }}>
+                    -{formattedDiscountPct}% (-{formatArs(descuento)})
+                  </div>
+                </div>
+              ) : (
+                <strong style={styles.expandedTotal}>{formatArs(total)}</strong>
+              )}
             </div>
           </div>
         );
       })}
 
-      {operacion.descuento != null && operacion.descuento > 0 && (
-        <div style={{ display: "flex", justifyContent: "flex-end", gap: 12, padding: "8px 12px", fontSize: 12, borderTop: `1px dashed ${COLOR.BORDER.SUBTLE}` }}>
-          <span style={{ color: COLOR.TEXT.SECONDARY }}>
-            Subtotal: <strong>{formatArs(operacion.subtotal ?? 0)}</strong>
-          </span>
-          <span style={{ color: COLOR.STATUS.WARNING.TEXT }}>
-            Descuento: <strong>-{formatArs(operacion.descuento)}</strong>
-          </span>
+      {hasDiscount && (
+        <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 4, padding: "8px 0 4px", fontSize: 13 }}>
+          <div style={{ display: "flex", justifyContent: "space-between", gap: 20, minWidth: 180 }}>
+            <span style={{ color: COLOR.TEXT.SECONDARY }}>Subtotal:</span>
+            <strong style={{ color: COLOR.TEXT.PRIMARY }}>{formatArs(subtotalOperacion)}</strong>
+          </div>
+          <div style={{ display: "flex", justifyContent: "space-between", gap: 20, minWidth: 180, color: COLOR.SEMANTIC.SUCCESS }}>
+            <span>Descuento:</span>
+            <strong style={{ color: COLOR.SEMANTIC.SUCCESS }}>-{formatArs(totalDescuento)}</strong>
+          </div>
+          <div style={{ display: "flex", justifyContent: "space-between", gap: 20, minWidth: 180, fontSize: 14 }}>
+            <span style={{ fontWeight: 700, color: COLOR.TEXT.PRIMARY }}>Total:</span>
+            <strong style={{ fontWeight: 700, color: COLOR.TEXT.PRIMARY }}>{formatArs(totalOperacion)}</strong>
+          </div>
         </div>
       )}
 
@@ -175,6 +207,11 @@ const styles = {
   expandedProductMeta: {
     fontSize: 12,
     color: COLOR.TEXT.SECONDARY,
+  },
+  expandedProductSubtitle: {
+    fontSize: 12,
+    color: COLOR.TEXT.SECONDARY,
+    marginTop: 2,
   },
   expandedRight: {
     display: "flex",

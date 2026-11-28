@@ -284,5 +284,64 @@ describe("useOperacionDetalle", () => {
     expect(result.metaBadge.labelDesktop).toBe("0 productos");
     expect(result.metaBadge.labelMobile).toBe("0");
   });
+
+  it("calcula totalMonto restando descuentos o usando monto_total de la operación", () => {
+    const opConMontoTotal = {
+      id: "op-venta-total",
+      tipo: "VENTA",
+      taller_id: "taller-1",
+      fecha: "2026-10-27",
+      created_at: "2026-10-27",
+      monto_total: 4200,
+      subtotal: 5200,
+      descuento: 1000,
+      lineas: [
+        {
+          id: "l1",
+          operacion_id: "op-venta-total",
+          stock_id: "stock-1",
+          cantidad: 1,
+          monto_unitario: 5200,
+          descuento: 1000,
+          total: 4200,
+        },
+      ],
+    } as unknown as Operacion;
+
+    const res1 = useOperacionDetalle({
+      operacion: opConMontoTotal,
+      tipoLabel: "Venta",
+      tallerLabel: "Taller Central",
+    });
+
+    expect(res1.totalMonto).toBe(4200);
+
+    const opSinMontoTotal = {
+      id: "op-venta-fallback",
+      tipo: "VENTA",
+      taller_id: "taller-1",
+      fecha: "2026-10-27",
+      created_at: "2026-10-27",
+      lineas: [
+        {
+          id: "l1",
+          operacion_id: "op-venta-fallback",
+          stock_id: "stock-1",
+          cantidad: 2,
+          monto_unitario: 3000,
+          descuento: 1000,
+          total: 5000,
+        },
+      ],
+    } as unknown as Operacion;
+
+    const res2 = useOperacionDetalle({
+      operacion: opSinMontoTotal,
+      tipoLabel: "Venta",
+      tallerLabel: "Taller Central",
+    });
+
+    expect(res2.totalMonto).toBe(5000);
+  });
 });
 

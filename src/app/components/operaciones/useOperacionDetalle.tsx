@@ -102,14 +102,15 @@ export function getTotals(operacion: Operacion) {
   }
 
   const totalLineas = operacion.lineas?.length ?? 0;
-  // En las compras, monto_total (servidor) incluye los cargos (percepciones), que no son líneas.
-  if (operacion.tipo === "COMPRA" && typeof operacion.monto_total === "number" && Number.isFinite(operacion.monto_total)) {
+  if (typeof operacion.monto_total === "number" && Number.isFinite(operacion.monto_total)) {
     return { totalLineas, totalMonto: operacion.monto_total };
   }
-  const totalMonto = (operacion.lineas ?? []).reduce(
-    (acc, linea) => acc + (linea.cantidad || 0) * (linea.monto_unitario || 0),
-    0
-  );
+  const linesTotal = (operacion.lineas ?? []).reduce((acc, linea) => {
+    const sub = linea.subtotal ?? (linea.cantidad || 0) * (linea.monto_unitario || 0);
+    const desc = linea.descuento ?? 0;
+    return acc + (linea.total ?? Math.max(0, sub - desc));
+  }, 0);
+  const totalMonto = Math.max(0, linesTotal - (operacion.descuento ?? 0));
   return { totalLineas, totalMonto };
 }
 

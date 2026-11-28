@@ -187,11 +187,13 @@ export default function OperacionDetailPage() {
 
   const totalCalculado = useMemo(() => {
     if (!operacion?.lineas) return 0;
-    return operacion.lineas.reduce(
-      (acc, l) => acc + (l.cantidad || 0) * (l.monto_unitario || 0),
-      0
-    );
-  }, [operacion?.lineas]);
+    const linesTotal = operacion.lineas.reduce((acc, l) => {
+      const sub = l.subtotal ?? (l.cantidad || 0) * (l.monto_unitario || 0);
+      const desc = l.descuento ?? 0;
+      return acc + (l.total ?? Math.max(0, sub - desc));
+    }, 0);
+    return Math.max(0, linesTotal - (operacion.descuento ?? 0));
+  }, [operacion?.lineas, operacion?.descuento]);
 
   const cargos = useMemo(() => operacion?.cargos ?? [], [operacion?.cargos]);
   const totalCargos = useMemo(() => sumarImportes(cargos.map((cargo) => cargo.importe)), [cargos]);
@@ -507,9 +509,17 @@ export default function OperacionDetailPage() {
                   const stock = stocksById[linea.stock_id];
                   const nombre = linea.nombre || stock?.nombre || `Ítem #${linea.id?.slice(0, 6)}`;
                   const codigo = linea.codigo || stock?.codigo;
-                  const total = (linea.cantidad || 0) * (linea.monto_unitario || 0);
+                  const subtotal = linea.subtotal ?? ((linea.cantidad || 0) * (linea.monto_unitario || 0));
+                  const descuento = linea.descuento ?? 0;
+                  const total = linea.total ?? Math.max(0, subtotal - descuento);
                   const cumplidas = linea.cantidad_cumplida ?? 0;
                   const pendiente = Math.max(0, (linea.cantidad || 0) - cumplidas);
+                  const discountPct =
+                    subtotal > 0 && descuento > 0
+                      ? Math.round((descuento / subtotal) * 10000) / 100
+                      : 0;
+                  const formattedDiscountPct =
+                    discountPct % 1 === 0 ? discountPct.toFixed(0) : discountPct.toFixed(1);
 
                   return (
                     <tr key={linea.id} style={styles.tr}>
@@ -547,12 +557,56 @@ export default function OperacionDetailPage() {
                         {formatArs(linea.monto_unitario)}
                       </td>
                       <td style={{ ...styles.td, textAlign: "right", fontWeight: 600 }}>
-                        {formatArs(total)}
+                        {descuento > 0 ? (
+                          <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", lineHeight: 1.15 }}>
+                            <div style={{ display: "flex", alignItems: "baseline", gap: 6, lineHeight: 1.15 }}>
+                              <span style={{ textDecoration: "line-through", color: "#6b7280", fontSize: 12, fontWeight: 500 }}>
+                                {formatArs(subtotal)}
+                              </span>
+                              <span style={{ fontWeight: 700, color: COLOR.TEXT.PRIMARY }}>
+                                {formatArs(total)}
+                              </span>
+                            </div>
+                            <div style={{ fontSize: 11, color: COLOR.SEMANTIC.SUCCESS, fontWeight: 700, marginTop: 1 }}>
+                              -{formattedDiscountPct}% (-{formatArs(descuento)})
+                            </div>
+                          </div>
+                        ) : (
+                          formatArs(total)
+                        )}
                       </td>
                     </tr>
                   );
                 })}
               </tbody>
+              {((operacion.descuento != null && operacion.descuento > 0) || operacion.lineas.some((l) => (l.descuento ?? 0) > 0)) && (
+                <tfoot>
+                  <tr style={styles.tr}>
+                    <td colSpan={5} style={{ ...styles.td, textAlign: "right", color: COLOR.TEXT.SECONDARY }}>
+                      Subtotal
+                    </td>
+                    <td style={{ ...styles.td, textAlign: "right", fontWeight: 600 }}>
+                      {formatArs(operacion.subtotal ?? operacion.lineas.reduce((acc, l) => acc + (l.subtotal ?? ((l.cantidad || 0) * (l.monto_unitario || 0))), 0))}
+                    </td>
+                  </tr>
+                  <tr style={styles.tr}>
+                    <td colSpan={5} style={{ ...styles.td, textAlign: "right", color: COLOR.SEMANTIC.SUCCESS, fontWeight: 600 }}>
+                      Descuento
+                    </td>
+                    <td style={{ ...styles.td, textAlign: "right", color: COLOR.SEMANTIC.SUCCESS, fontWeight: 700 }}>
+                      -{formatArs(operacion.descuento ?? operacion.lineas.reduce((acc, l) => acc + (l.descuento ?? 0), 0))}
+                    </td>
+                  </tr>
+                  <tr style={styles.tr}>
+                    <td colSpan={5} style={{ ...styles.td, textAlign: "right", fontWeight: 700, color: COLOR.TEXT.PRIMARY }}>
+                      Total
+                    </td>
+                    <td style={{ ...styles.td, textAlign: "right", fontWeight: 700, color: COLOR.TEXT.PRIMARY }}>
+                      {formatArs(operacion.monto_total ?? totalMonto)}
+                    </td>
+                  </tr>
+                </tfoot>
+              )}
             </table>
           </div>
         </Card>

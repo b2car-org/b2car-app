@@ -214,6 +214,8 @@ export type ClienteOperacionItemDTO = {
     tipo: string;
     fecha: string;
     created_at: string;
+    subtotal?: number;
+    descuento?: number;
     monto_total: number;
     total_pagado: number;
     saldo_pendiente: number;

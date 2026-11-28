@@ -176,6 +176,15 @@ export default function OperacionLineaEditor({
   const productLabel = stockOptions.find((option) => option.value === linea.stockId)?.label
     ?? (linea.stockId ? "Producto seleccionado" : "Elegí un producto");
 
+  const subtotal = round2(cantidad * (Number(linea.unitario) || 0));
+  const descuento = Number(linea.descuento) || 0;
+  const discountPct =
+    subtotal > 0 && descuento > 0
+      ? Math.round((descuento / subtotal) * 10000) / 100
+      : 0;
+  const formattedDiscountPct =
+    discountPct % 1 === 0 ? discountPct.toFixed(0) : discountPct.toFixed(1);
+
   return (
     <div
       css={[styles.lineRow, showIvaAlicuota && styles.lineRowWithIva, mobileExpanded && styles.lineRowExpanded]}
@@ -211,7 +220,21 @@ export default function OperacionLineaEditor({
                 </span>
               )}
               {!isMissingProductCollapsed ? (
-                <strong css={styles.mobileSummaryTotal}>{formatArs(linea.total)}</strong>
+                descuento > 0 ? (
+                  <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", lineHeight: 1.15 }}>
+                    <div style={{ display: "flex", alignItems: "baseline", gap: 5 }}>
+                      <span style={{ textDecoration: "line-through", color: "#6b7280", fontSize: 12, fontWeight: 500 }}>
+                        {formatArs(subtotal)}
+                      </span>
+                      <strong css={styles.mobileSummaryTotal}>{formatArs(linea.total)}</strong>
+                    </div>
+                    <div style={{ fontSize: 11, color: COLOR.SEMANTIC.SUCCESS, fontWeight: 700, marginTop: 1 }}>
+                      -{formattedDiscountPct}% (-{formatArs(descuento)})
+                    </div>
+                  </div>
+                ) : (
+                  <strong css={styles.mobileSummaryTotal}>{formatArs(linea.total)}</strong>
+                )
               ) : null}
             </span>
             {!isMissingProductCollapsed ? (
@@ -238,7 +261,21 @@ export default function OperacionLineaEditor({
             </div>
             <div css={styles.mobileExpandedHeaderRight}>
               {!isMissingProductCollapsed && (
-                <strong css={styles.mobileSummaryTotal}>{formatArs(linea.total)}</strong>
+                descuento > 0 ? (
+                  <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", lineHeight: 1.15 }}>
+                    <div style={{ display: "flex", alignItems: "baseline", gap: 5 }}>
+                      <span style={{ textDecoration: "line-through", color: "#6b7280", fontSize: 12, fontWeight: 500 }}>
+                        {formatArs(subtotal)}
+                      </span>
+                      <strong css={styles.mobileSummaryTotal}>{formatArs(linea.total)}</strong>
+                    </div>
+                    <div style={{ fontSize: 11, color: COLOR.SEMANTIC.SUCCESS, fontWeight: 700, marginTop: 1 }}>
+                      -{formattedDiscountPct}% (-{formatArs(descuento)})
+                    </div>
+                  </div>
+                ) : (
+                  <strong css={styles.mobileSummaryTotal}>{formatArs(linea.total)}</strong>
+                )
               )}
               <button
                 type="button"
@@ -362,6 +399,7 @@ export default function OperacionLineaEditor({
           dataTestId={`operaciones-line-${index}-descuento`}
           ariaLabel="Descuento"
           compact
+          style={{ height: 44 }}
         />
       </div>
 

@@ -32,10 +32,26 @@ function OperacionCreateModalContent({ onClose }: { onClose: () => void }) {
     importeTotal,
     puedeCargarComprobante,
     factura,
+    lineas,
   } = useOperacionForm();
 
   const title = isEditingGasto ? "Editar gasto" : "Nueva operación";
   const conFactura = puedeCargarComprobante && factura.activa;
+
+  const subtotalOperacion = (lineas ?? []).reduce(
+    (sum, l) => sum + (Number(l.cantidad) || 0) * (Number(l.unitario) || 0),
+    0
+  );
+  const descuentoTotalOperacion = (lineas ?? []).reduce(
+    (sum, l) => sum + (Number(l.descuento) || 0),
+    0
+  );
+  const discountPct =
+    subtotalOperacion > 0 && descuentoTotalOperacion > 0
+      ? Math.round((descuentoTotalOperacion / subtotalOperacion) * 10000) / 100
+      : 0;
+  const formattedDiscountPct =
+    discountPct % 1 === 0 ? discountPct.toFixed(0) : discountPct.toFixed(1);
 
   return (
     <Modal
@@ -97,9 +113,25 @@ function OperacionCreateModalContent({ onClose }: { onClose: () => void }) {
 
           <div css={styles.topTotalWrap}>
             <span css={styles.topTotalLabel}>TOTAL OPERACIÓN</span>
-            <span css={styles.topTotalValue}>
-              {formatArs(importeTotal, { maxDecimals: 0 })}
-            </span>
+            {descuentoTotalOperacion > 0 ? (
+              <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", lineHeight: 1.15 }}>
+                <div style={{ display: "flex", alignItems: "baseline", gap: 6 }}>
+                  <span style={{ textDecoration: "line-through", color: "#6b7280", fontSize: 14, fontWeight: 500 }}>
+                    {formatArs(subtotalOperacion, { maxDecimals: 0 })}
+                  </span>
+                  <span css={styles.topTotalValue}>
+                    {formatArs(importeTotal, { maxDecimals: 0 })}
+                  </span>
+                </div>
+                <div style={{ fontSize: 12, color: COLOR.SEMANTIC.SUCCESS, fontWeight: 700, marginTop: 2 }}>
+                  -{formattedDiscountPct}% (-{formatArs(descuentoTotalOperacion, { maxDecimals: 0 })})
+                </div>
+              </div>
+            ) : (
+              <span css={styles.topTotalValue}>
+                {formatArs(importeTotal, { maxDecimals: 0 })}
+              </span>
+            )}
           </div>
         </div>
 

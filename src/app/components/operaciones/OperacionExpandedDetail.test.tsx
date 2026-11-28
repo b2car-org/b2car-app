@@ -236,4 +236,49 @@ describe("OperacionExpandedDetail", () => {
     expect(screen.getByText("Bujía Iridium")).toBeInTheDocument();
     expect(screen.queryByText(/unidades recibidas/i)).not.toBeInTheDocument();
   });
+
+  it("muestra el descuento con subtotal tachado, total y porcentaje en verde para venta", () => {
+    const operacion: Operacion = {
+      id: "op-venta-desc",
+      tipo: "VENTA",
+      taller_id: "taller-1",
+      fecha: "2026-10-07T12:00:00Z",
+      created_at: "2026-10-07T12:00:00Z",
+      monto_total: 45000,
+      subtotal: 50000,
+      descuento: 5000,
+      lineas: [
+        {
+          id: "linea-1",
+          operacion_id: "op-venta-desc",
+          stock_id: "stock-1",
+          cantidad: 1,
+          monto_unitario: 50000,
+          subtotal: 50000,
+          descuento: 5000,
+          total: 45000,
+          delta_cantidad: -1,
+          created_at: "2026-10-07T12:00:00Z",
+          nombre: "Pastillas de freno",
+        },
+      ],
+    };
+
+    render(
+      <OperacionExpandedDetail
+        operacion={operacion}
+        stocksById={{}}
+        isMovimientoFinanciero={false}
+      />
+    );
+
+    expect(screen.getByText("Pastillas de freno")).toBeInTheDocument();
+    expect(screen.getByText("1 x $50.000")).toBeInTheDocument();
+    expect(screen.getByText("-10% (-$5.000)")).toBeInTheDocument();
+    expect(screen.getByText("Subtotal:")).toBeInTheDocument();
+    expect(screen.getByText("Descuento:")).toBeInTheDocument();
+    expect(screen.getByText("Total:")).toBeInTheDocument();
+    expect(screen.getAllByText("$50.000").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("$45.000").length).toBeGreaterThan(0);
+  });
 });

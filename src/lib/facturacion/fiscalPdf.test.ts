@@ -97,6 +97,16 @@ describe("precio unitario fiscal con redondeo comercial", () => {
       codigo: null, descripcion: "Servicio", cantidad: 3, importeUnitario: 10, subtotal: 30, importeTotal: 30,
     })).toEqual({ value: 10, maxDecimals: 2 });
   });
+
+  it("conserva el precio unitario bruto cuando se muestran columnas de subtotal y descuento", () => {
+    expect(fiscalPdfUnitPrice({
+      codigo: null, descripcion: "Servicio", cantidad: 2, importeUnitario: 100, subtotal: 200, descuento: 50, importeTotal: 150,
+    }, true)).toEqual({ value: 100, maxDecimals: 2 });
+
+    expect(fiscalPdfUnitPrice({
+      codigo: null, descripcion: "Servicio", cantidad: 2, importeUnitario: 100, subtotal: 200, descuento: 50, importeTotal: 150,
+    }, false)).toEqual({ value: 75, maxDecimals: 6 });
+  });
 });
 
 describe("PDF fiscal propio", () => {
@@ -392,6 +402,15 @@ describe("vista HTML del comprobante", () => {
     ["receptor con nombre y domicilio largos", { ...draft, receptorSnapshot: { nombre: "Razón Social Muy Larga ".repeat(6), domicilio: "Avenida Siempre Viva 742, Piso 3 ".repeat(4), tipoDocumento: 99, numeroDocumento: "0", condicionIvaReceptorId: 5 } }],
     ["comprobante autorizado con QR", {}],
     ["sin precios por línea", { ...draft, presentacion: { ocultarPreciosLineas: true }, lineas: lineas(3) }],
+    ["con subtotal y descuento por línea", {
+      ...draft,
+      total: 350,
+      lineas: [
+        { codigo: "SRV-1", descripcion: "Mantenimiento integral con descripción larga", cantidad: 2, importeUnitario: 100, subtotal: 200, descuento: 50, importeTotal: 150 },
+        { codigo: "REP-1", descripcion: "Filtro de aceite", cantidad: 1, importeUnitario: 200, subtotal: 200, descuento: 0, importeTotal: 200 },
+      ],
+      presentacion: { mostrarDescuento: true },
+    }],
     ["con redes sociales del taller", { ...draft, presentacion: { redesSociales: { whatsapp: "+54 9 11 5555-5555", instagram: "tallerb2car", facebook: "Taller B2Car" } } }],
     ["con patente y observaciones", { ...draft, presentacion: { patente: "AB123CD", observaciones: "Garantía de 3 meses.\nRetirar antes del viernes." } }],
   ];
@@ -530,6 +549,66 @@ describe("vista HTML del comprobante", () => {
     // El importe aparece únicamente en los totales del pie (subtotal e importe total).
     expect(texts.filter((value) => value === total)).toHaveLength(2);
     expect(texts).toContain("Importe Total:");
+  });
+
+  it("muestra columnas de subtotal, descuento y total por línea cuando mostrarDescuento está activo", async () => {
+    const lineaConDescuento = {
+      codigo: "SRV-1",
+      descripcion: "Alineación y balanceo",
+      cantidad: 2,
+      importeUnitario: 100,
+      subtotal: 200,
+      descuento: 50,
+      importeTotal: 150,
+    };
+    const conDescuento = htmlTexts(await generateFiscalInvoiceHtml(invoice({
+      ...draft,
+      total: 150,
+      lineas: [lineaConDescuento],
+      presentacion: { mostrarDescuento: true },
+    })));
+    expect(conDescuento).toContain("PRECIO UNIT.");
+    expect(conDescuento).toContain("SUBTOTAL");
+    expect(conDescuento).toContain("DESCUENTO");
+    expect(conDescuento).toContain("TOTAL");
+    expect(conDescuento).toContain("$100,00");
+    expect(conDescuento).toContain("$200,00");
+    expect(conDescuento).toContain("$50,00");
+    expect(conDescuento).toContain("$150,00");
+
+    const sinDescuento = htmlTexts(await generateFiscalInvoiceHtml(invoice({
+      ...draft,
+      total: 150,
+      lineas: [lineaConDescuento],
+    })));
+    expect(sinDescuento).not.toContain("DESCUENTO");
+    expect(sinDescuento).not.toContain("TOTAL");
+    expect(sinDescuento).toContain("SUBTOTAL");
+    expect(sinDescuento).not.toContain("$50,00");
+
+    // Si los precios por línea están ocultos, no muestra subtotal ni descuento por línea.
+    const sinPrecios = htmlTexts(await generateFiscalInvoiceHtml(invoice({
+      ...draft,
+      total: 150,
+      lineas: [lineaConDescuento],
+      presentacion: { ocultarPreciosLineas: true, mostrarDescuento: true },
+    })));
+    expect(sinPrecios).not.toContain("DESCUENTO");
+    expect(sinPrecios).not.toContain("SUBTOTAL");
+    expect(sinPrecios).not.toContain("TOTAL");
+
+    // Verifica que todas las columnas entren sin salirse de los márgenes en PDF real.
+    const drawText = vi.spyOn(PDFPage.prototype, "drawText");
+    await generateFiscalInvoicePdf(invoice({
+      ...draft,
+      total: 150,
+      lineas: [{ ...lineaConDescuento, importeUnitario: 1000000, subtotal: 2000000, descuento: 500000, importeTotal: 1500000 }],
+      presentacion: { mostrarDescuento: true },
+    }));
+    for (const [value, options] of drawText.mock.calls) {
+      expect(options!.x! + options!.font!.widthOfTextAtSize(value, options!.size!)).toBeLessThanOrEqual(558);
+    }
+    drawText.mockRestore();
   });
 
   it("reemplaza en las observaciones los caracteres que la fuente del PDF no codifica", async () => {

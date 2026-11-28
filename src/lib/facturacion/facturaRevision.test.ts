@@ -336,6 +336,30 @@ describe("opciones de presentación de la factura", () => {
     expect(invoices[0].presentacion_snapshot).toEqual({ ocultarPreciosLineas: true });
   });
 
+  it("muestra subtotal y descuento en la presentación sin alterar totales y calcula descuentos antes de IVA", async () => {
+    const { tables, invoices } = mockBillingDatabase();
+    tables.detalle_arreglo[0].descuento = 10;
+    tables.arreglos[0].precio_final = 90;
+    const plain = await previewSourceFactura(actor, "ARREGLO", "source", draft());
+    const conDescuento = draft({}, { mostrarDescuento: true });
+    const { revision } = await previewSourceFactura(actor, "ARREGLO", "source", conDescuento);
+
+    expect(revision!.totales).toEqual({
+      netoGravado: 90, noGravado: 0, exento: 0, iva: 0, tributos: 0, otrosImpuestosNacionales: 0, total: 90,
+    });
+    expect(revision!.lineas[0]).toMatchObject({ subtotal: 60, descuento: 10, importeMostrado: 50 });
+    expect(revision!.presentacion).toEqual({ mostrarDescuento: true });
+    expect(revision!.revisionHash).not.toBe(plain.revision!.revisionHash);
+
+    // Si ocultarPreciosLineas está activo, mostrarDescuento se descarta.
+    const oculto = await previewSourceFactura(actor, "ARREGLO", "source", draft({}, { ocultarPreciosLineas: true, mostrarDescuento: true }));
+    expect(oculto.revision!.presentacion).toEqual({ ocultarPreciosLineas: true });
+
+    await issueFacturaElectronica(actor, "source", issueInput(conDescuento, revision!.revisionHash));
+    expect(invoices[0].presentacion_snapshot).toEqual({ mostrarDescuento: true });
+    expect(invoices[0].total).toBe(90);
+  });
+
   it("persiste un snapshot vacío cuando no se eligen opciones", async () => {
     const { invoices } = mockBillingDatabase();
     const { revision } = await previewSourceFactura(actor, "ARREGLO", "source", draft());
@@ -443,6 +467,9 @@ describe("contrato del formulario de factura", () => {
     expect(hash({ ...reviewed, incluirPatente: true })).not.toBe(hash(reviewed));
     expect(hash({ ...reviewed, ocultarPreciosLineas: true })).not.toBe(hash(reviewed));
     expect(hash({ ...reviewed, ocultarPreciosLineas: false })).toBe(hash(reviewed));
+    expect(hash({ ...reviewed, mostrarDescuento: true })).not.toBe(hash(reviewed));
+    expect(hash({ ...reviewed, mostrarDescuento: false })).toBe(hash(reviewed));
+    expect(hash({ ...reviewed, ocultarPreciosLineas: true, mostrarDescuento: true })).toBe(hash({ ...reviewed, ocultarPreciosLineas: true }));
     expect(hash({ ...reviewed, incluirRedesSociales: true })).not.toBe(hash(reviewed));
     expect(hash({ ...reviewed, incluirRedesSociales: false })).toBe(hash(reviewed));
   });

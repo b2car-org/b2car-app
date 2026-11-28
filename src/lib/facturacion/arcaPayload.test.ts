@@ -277,4 +277,64 @@ describe("B2C-197: precios persistidos sin IVA", () => {
     expect(fiscalizeLineas([line(1000)], "MONOTRIBUTISTA", false, 0.12345).totales)
       .toMatchObject({ netoGravado: 1123.45, iva: 0, total: 1123.45 });
   });
+
+  it("aplica el IVA después de descontar cada línea y rechaza descuentos inválidos", () => {
+    const sinIva = fiscalizeLineas(
+      [{ ...line(100), descuento: 20 }],
+      "RESPONSABLE_INSCRIPTO",
+      false,
+      0.21,
+    );
+    expect(sinIva.totales).toMatchObject({ netoGravado: 80, iva: 16.8, total: 96.8 });
+    expect(sinIva.lineas[0]).toMatchObject({
+      subtotal: 100, descuento: 20, importeNeto: 80, importeIva: 16.8, importeTotal: 96.8,
+    });
+
+    const conIva = fiscalizeLineas(
+      [{ ...line(121), descuento: 24.2 }],
+      "RESPONSABLE_INSCRIPTO",
+      true,
+      0.21,
+    );
+    expect(conIva.totales).toMatchObject({ netoGravado: 80, iva: 16.8, total: 96.8 });
+
+    expect(() => fiscalizeLineas([{ ...line(100), descuento: -1 }], "MONOTRIBUTISTA"))
+      .toThrow("descuento de una línea no es válido");
+    expect(() => fiscalizeLineas([{ ...line(100), descuento: 100.01 }], "MONOTRIBUTISTA"))
+      .toThrow("descuento de una línea no es válido");
+  });
+
+  it("omite alícuotas con base en cero en el payload cuando una línea tiene 100% de descuento", () => {
+    const fiscal = fiscalizeLineas(
+      [
+        { ...line(121, 5), descuento: 0 },
+        { ...line(100, 4), descuento: 100 },
+      ],
+      "RESPONSABLE_INSCRIPTO",
+    );
+    const payload = buildComprobantePayload({
+      voucherNumber: 1,
+      puntoVenta: 2,
+      tipoComprobante: 1,
+      claseComprobante: "A",
+      concepto: 2,
+      receptor: {
+        clienteId: null,
+        nombre: "Cliente RI",
+        domicilio: null,
+        tipoDocumento: 80,
+        numeroDocumento: "20123456786",
+        condicionIvaReceptorId: 1,
+      },
+      fechas: {
+        fechaComprobante: new Date().toISOString().slice(0, 10),
+        fechaServicioDesde: new Date().toISOString().slice(0, 10),
+        fechaServicioHasta: new Date().toISOString().slice(0, 10),
+        fechaVencimientoPago: new Date().toISOString().slice(0, 10),
+      },
+      totales: fiscal.totales,
+      lineas: fiscal.lineas,
+    });
+    expect(payload.Iva).toEqual([{ Id: 5, BaseImp: 100, Importe: 21 }]);
+  });
 });

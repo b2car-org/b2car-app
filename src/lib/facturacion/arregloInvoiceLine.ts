@@ -7,6 +7,7 @@ export type ArregloInvoiceServiceInput = {
   cantidad: number;
   horasFacturadas: number | null;
   importeUnitario: number;
+  descuento?: number;
   ivaAlicuotaId: number;
   snapshot: Record<string, unknown>;
 };
@@ -28,6 +29,10 @@ export function createArregloServiceInvoiceLine(
   const importeUnitarioCents = amountToCents(input.importeUnitario);
   const subtotalCents = Math.round(importeUnitarioCents * cantidad);
   if (subtotalCents <= 0) return null;
+  const descuentoCents = input.descuento ? amountToCents(input.descuento) : 0;
+  if (descuentoCents < 0 || descuentoCents > subtotalCents) {
+    throw new FacturacionValidationError("El descuento de una línea no es válido");
+  }
 
   return {
     origen: "SERVICIO",
@@ -36,6 +41,7 @@ export function createArregloServiceInvoiceLine(
     cantidad,
     importeUnitario: centsToAmount(importeUnitarioCents),
     subtotal: centsToAmount(subtotalCents),
+    ...(descuentoCents > 0 ? { descuento: centsToAmount(descuentoCents) } : {}),
     ivaAlicuotaId: input.ivaAlicuotaId,
     snapshot: input.snapshot,
   };

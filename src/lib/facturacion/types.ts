@@ -62,6 +62,8 @@ export type FacturaPresentacion = {
   patente?: string;
   /** El detalle lista los conceptos sin precio unitario ni subtotal; los importes quedan en los totales. */
   ocultarPreciosLineas?: true;
+  /** Muestra columnas de subtotal bruto y descuento por línea cuando los precios están visibles. */
+  mostrarDescuento?: true;
   /** Redes del taller al momento de emitir; se imprimen debajo de la condición IVA del emisor. */
   redesSociales?: RedesSociales;
 };
@@ -86,7 +88,7 @@ export const FACTURA_ISSUE_GRUPO_LABEL: Record<FacturaIssueGrupo, string> = {
 };
 
 export type FacturaRevisionLinea = Pick<FacturaLinea,
-  "ordinal" | "origen" | "descripcion" | "codigo" | "cantidad" | "importeUnitario" | "subtotal"
+  "ordinal" | "origen" | "descripcion" | "codigo" | "cantidad" | "importeUnitario" | "subtotal" | "descuento"
   | "tratamientoIva" | "ivaAlicuota" | "importeNeto" | "importeIva" | "importeTotal"> & {
   /** Importe que muestra el comprobante para la línea. */
   importeMostrado: number;
@@ -137,6 +139,7 @@ export type FacturaLinea = {
   cantidad: number;
   importeUnitario: number;
   subtotal: number;
+  descuento?: number;
   tratamientoIva?: TratamientoIva;
   ivaAlicuotaId?: number | null;
   ivaAlicuota?: number;

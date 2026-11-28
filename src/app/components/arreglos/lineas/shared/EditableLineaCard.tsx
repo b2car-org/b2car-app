@@ -37,7 +37,8 @@ export default function EditableLineaCard({
   const qty = safeInt(draft.qty);
   const unit = safeNumber(draft.unit);
   const descuento = safeNumber(draft.descuento);
-  const totalText = formatMoney(Math.max(0, qty * unit - descuento));
+  const subtotal = qty * unit;
+  const totalText = formatMoney(Math.max(0, subtotal - descuento));
 
   const confirmEnabled = interactionEnabled && validation.ok && !submitting;
   const cancelEnabled = interactionEnabled && !submitting;
@@ -63,6 +64,8 @@ export default function EditableLineaCard({
       kind={kind}
       isEditing={true}
       total={totalText}
+      subtotal={subtotal}
+      descuento={descuento}
       submitting={submitting}
       canConfirm={confirmEnabled}
       canCancel={cancelEnabled}

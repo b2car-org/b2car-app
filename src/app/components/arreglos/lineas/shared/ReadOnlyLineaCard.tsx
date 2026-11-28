@@ -75,6 +75,13 @@ export default function ReadOnlyLineaCard({
 
   const total = lineTotal;
 
+  const discountPct =
+    subtotalAmount > 0 && discountAmount > 0
+      ? Math.round((discountAmount / subtotalAmount) * 10000) / 100
+      : 0;
+  const formattedDiscountPct =
+    discountPct % 1 === 0 ? discountPct.toFixed(0) : discountPct.toFixed(1);
+
   const qtyXUnit = kind === "servicios" && horasFacturadas != null
     ? `${horasFacturadas}h × ${cantidad} × ${formatMoney(unitario)}`
     : renderQtyXUnit(cantidad, unitario);
@@ -202,42 +209,51 @@ export default function ReadOnlyLineaCard({
             <>
               <Can permission={Permission.ArreglosPreciosView}>
                 <div style={{ textAlign: "right" }}>
-                  <div css={readStyles.total}>{formatMoney(total)}</div>
-                  {discountAmount > 0 && (
-                    <div style={{ fontSize: 11, color: COLOR.TEXT.SECONDARY, marginTop: 2 }}>
-                      <span style={{ textDecoration: "line-through", marginRight: 4 }}>
-                        {formatMoney(subtotalAmount)}
-                      </span>
-                      <span style={{ color: COLOR.STATUS.WARNING.TEXT, fontWeight: 600 }}>
-                        -{formatMoney(discountAmount)}
-                      </span>
+                  {discountAmount > 0 ? (
+                    <div>
+                      <div style={{ display: "flex", alignItems: "baseline", justifyContent: "flex-end", gap: 6, lineHeight: 1.15 }}>
+                        <span style={{ textDecoration: "line-through", color: "#6b7280", fontSize: 13, fontWeight: 500, lineHeight: 1.15 }}>
+                          {formatMoney(subtotalAmount)}
+                        </span>
+                        <div css={readStyles.total}>{formatMoney(total)}</div>
+                      </div>
+                      <div style={{ fontSize: 12, color: COLOR.SEMANTIC.SUCCESS, fontWeight: 700, marginTop: 1, lineHeight: 1.15 }}>
+                        -{formattedDiscountPct}% (-{formatMoney(discountAmount)})
+                      </div>
                     </div>
+                  ) : (
+                    <div css={readStyles.total}>{formatMoney(total)}</div>
                   )}
                 </div>
               </Can>
 
               {!readOnly ? (
-                <div css={readStyles.actions}>
-                  <button
-                    type="button"
-                    css={readStyles.actionBtn}
-                    aria-label={`editar ${kindLabel}`}
-                    onClick={onEdit}
-                    disabled={!canInteract}
-                  >
-                    <Pencil size={18} color={COLOR.ICON.MUTED} />
-                  </button>
+                <>
+                  <Can permission={Permission.ArreglosPreciosView}>
+                    <div css={readStyles.divider} />
+                  </Can>
+                  <div css={readStyles.actions}>
+                    <button
+                      type="button"
+                      css={readStyles.actionBtn}
+                      aria-label={`editar ${kindLabel}`}
+                      onClick={onEdit}
+                      disabled={!canInteract}
+                    >
+                      <Pencil size={18} color={COLOR.ICON.MUTED} />
+                    </button>
 
-                  <button
-                    type="button"
-                    css={readStyles.actionBtn}
-                    aria-label={`eliminar ${kindLabel}`}
-                    onClick={onDelete}
-                    disabled={!canInteract}
-                  >
-                    <Trash2 size={18} color={COLOR.ICON.DANGER} />
-                  </button>
-                </div>
+                    <button
+                      type="button"
+                      css={readStyles.actionBtn}
+                      aria-label={`eliminar ${kindLabel}`}
+                      onClick={onDelete}
+                      disabled={!canInteract}
+                    >
+                      <Trash2 size={18} color={COLOR.ICON.DANGER} />
+                    </button>
+                  </div>
+                </>
               ) : null}
             </>
           )}
@@ -316,36 +332,47 @@ const readStyles = {
     fontWeight: 600,
   }),
   side: css({
-    minWidth: 105,
     display: "flex",
-    flexDirection: "column",
-    alignItems: "flex-end",
-    justifyContent: "space-between",
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
     flexShrink: 0,
     [`@media (max-width: ${BREAKPOINTS.md}px)`]: {
-      minWidth: 105,
-      alignSelf: "stretch",
-      justifyContent: "space-between",
+      alignSelf: "center",
     },
+  }),
+  divider: css({
+    width: 1,
+    height: 28,
+    backgroundColor: COLOR.BORDER.SUBTLE,
   }),
   total: css({
     ...styles.itemTotal,
-    minWidth: 105,
+    minWidth: "auto",
     textAlign: "right",
+    lineHeight: 1.15,
   }),
   actions: css({
     display: "flex",
+    alignItems: "center",
     gap: 8,
   }),
   actionBtn: css({
     ...styles.actionBtn,
-    width: 36,
-    height: 36,
+    width: 32,
+    height: 32,
     display: "inline-flex",
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: 12,
+    borderRadius: 8,
     padding: 0,
+    backgroundColor: "transparent",
+    border: "none",
+    cursor: "pointer",
+    transition: "opacity 120ms ease",
+    "&:hover": {
+      opacity: 0.75,
+    },
     "&:disabled": {
       cursor: "not-allowed",
       opacity: 0.45,

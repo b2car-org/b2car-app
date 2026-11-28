@@ -79,7 +79,7 @@ export default function ArregloTotalsFooter({
                 </span>
               )}
               {hasDescuento && (
-                <span style={{ color: COLOR.STATUS.WARNING.TEXT, fontWeight: 600 }}>
+                <span style={{ color: COLOR.SEMANTIC.SUCCESS, fontWeight: 700 }}>
                   Descuento: -{formatArs(descuento, { maxDecimals: 0, minDecimals: 0 })}
                 </span>
               )}

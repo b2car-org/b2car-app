@@ -93,7 +93,7 @@ export default function RepuestoEditableFields({
               />
             </div>
 
-            <div css={styles.numField("110px")}>
+            <div css={styles.numField("112px")}>
               <span css={styles.prefixLabel}>Desc</span>
               <DiscountInput
                 subtotal={(Number(cantidad) || 0) * (Number(precioVenta) || 0)}

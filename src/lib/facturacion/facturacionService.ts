@@ -181,6 +181,8 @@ export type FacturaDraftInput = {
   incluirPatente?: boolean;
   /** Imprime el detalle sin precio por línea: los importes quedan sólo en los totales. */
   ocultarPreciosLineas?: boolean;
+  /** Muestra columnas de subtotal bruto y descuento por línea cuando los precios están visibles. */
+  mostrarDescuento?: boolean;
   /** Imprime las redes sociales del taller, resueltas por el servidor. */
   incluirRedesSociales?: boolean;
   receptor: {
@@ -723,10 +725,15 @@ function appendLine(lineas: FacturaLinea[], input: Omit<FacturaLinea, "ordinal" 
   }
   const subtotal = Math.round(amountToCents(input.importeUnitario) * input.cantidad);
   if (subtotal <= 0) return;
+  const descuento = input.descuento ? amountToCents(input.descuento) : 0;
+  if (descuento < 0 || descuento > subtotal) {
+    throw new FacturacionValidationError("El descuento de una línea no es válido");
+  }
   lineas.push({
     ...input, ordinal: lineas.length + 1,
     importeUnitario: centsToAmount(amountToCents(input.importeUnitario)),
     subtotal: centsToAmount(subtotal),
+    ...(descuento > 0 ? { descuento: centsToAmount(descuento) } : {}),
   });
 }
 
@@ -747,6 +754,10 @@ function createSimplifiedArregloLine(
     (line) => line.tratamientoIva === firstLine.tratamientoIva
       && line.ivaAlicuotaId === firstLine.ivaAlicuotaId,
   );
+  const totalDescuentoCents = fiscal.lineas.reduce(
+    (sum, line) => sum + amountToCents(line.descuento ?? 0),
+    0,
+  );
 
   return {
     ordinal: 1,
@@ -757,6 +768,7 @@ function createSimplifiedArregloLine(
     cantidad: 1,
     importeUnitario: fiscal.totales.total,
     subtotal: fiscal.totales.total,
+    ...(totalDescuentoCents > 0 ? { descuento: centsToAmount(totalDescuentoCents) } : {}),
     tratamientoIva: sameTaxTreatment ? firstLine.tratamientoIva : "GRAVADO",
     ivaAlicuotaId: sameTaxTreatment ? firstLine.ivaAlicuotaId : null,
     ivaAlicuota: sameTaxTreatment ? firstLine.ivaAlicuota : 0,
@@ -767,6 +779,7 @@ function createSimplifiedArregloLine(
       detalleSimplificado: true,
       preciosIncluyenIva: source.preciosIncluyenIva ?? true,
       tasaIvaComercial: source.tasaIvaComercial,
+      ...(totalDescuentoCents > 0 ? { descuento: centsToAmount(totalDescuentoCents) } : {}),
       lineasOriginales: fiscal.lineas,
       importeOriginal: source.total,
       totalesFiscales: fiscal.totales,
@@ -783,7 +796,7 @@ async function resolveStockLines(
   const supabase = await createClient();
   const { data: rows, error } = await supabase
     .from("operaciones_lineas")
-    .select("id, operacion_id, stock_id, cantidad, delta_cantidad, monto_unitario, iva_alicuota_id, created_at")
+    .select("id, operacion_id, stock_id, cantidad, delta_cantidad, monto_unitario, descuento, iva_alicuota_id, created_at")
     .in("operacion_id", operationIds)
     .order("created_at", { ascending: true });
   if (error) throw new Error("No se pudieron cargar las líneas de productos");
@@ -833,6 +846,7 @@ async function resolveStockLines(
       nombre_snapshot: text(product.nombre) || (origen === "VENTA" ? "Producto" : "Repuesto"),
       codigo_snapshot: nullable(product.codigo),
     });
+    const discountAmount = number(row.descuento);
     appendLine(lineas, {
       origen,
       sourceId: operationLineId,
@@ -840,6 +854,7 @@ async function resolveStockLines(
       codigo: nullable(product.codigo),
       cantidad,
       importeUnitario: number(row.monto_unitario),
+      ...(discountAmount > 0 ? { descuento: discountAmount } : {}),
       ivaAlicuotaId: number(row.iva_alicuota_id ?? product.iva_alicuota_id, 5),
       snapshot: { ...row, producto: product },
     });
@@ -860,9 +875,9 @@ async function getCanonicalArreglo(tenantId: string, arregloId: string, receptor
   const clienteId = nullable(record(vehicle).cliente_id);
   if (!clienteId) throw new FacturacionValidationError("El vehículo no tiene un cliente asociado");
   const [{ data: services, error: serviceError }, { data: forms, error: formError }, assignments] = await Promise.all([
-    supabase.from("detalle_arreglo").select("id, descripcion, cantidad, precio_hora_facturada, horas_facturadas, iva_alicuota_id, created_at")
+    supabase.from("detalle_arreglo").select("id, descripcion, cantidad, precio_hora_facturada, horas_facturadas, descuento, iva_alicuota_id, created_at")
       .eq("arreglo_id", arregloId).eq("tenant_id", tenantId).order("created_at"),
-    supabase.from("detalle_form_custom").select("id, costo, metadata, config_id, created_at")
+    supabase.from("detalle_form_custom").select("id, costo, descuento, metadata, config_id, created_at")
       .eq("arreglo_id", arregloId).eq("tenant_id", tenantId).order("created_at", { ascending: false }).limit(1),
     supabase.from("operaciones_asignacion_arreglo").select("operacion_id").eq("arreglo_id", arregloId),
   ]);
@@ -874,12 +889,14 @@ async function getCanonicalArreglo(tenantId: string, arregloId: string, receptor
     const cant = number(row.cantidad, 1);
     const horasRaw = row.horas_facturadas;
     const horasFacturadas = horasRaw === null || horasRaw === undefined ? null : number(horasRaw, 1);
+    const discountAmount = number(row.descuento);
     const line = createArregloServiceInvoiceLine({
       sourceId: text(row.id),
       descripcion: text(row.descripcion),
       cantidad: cant,
       horasFacturadas,
       importeUnitario: number(row.precio_hora_facturada),
+      ...(discountAmount > 0 ? { descuento: discountAmount } : {}),
       ivaAlicuotaId: number(row.iva_alicuota_id, 5),
       snapshot: row,
     });
@@ -887,9 +904,12 @@ async function getCanonicalArreglo(tenantId: string, arregloId: string, receptor
   }
   const form = record(forms?.[0]);
   if (number(form.costo) > 0) {
+    const formDiscount = number(form.descuento);
     appendLine(lineas, {
       origen: "FORMULARIO", sourceId: text(form.id), descripcion: "Cargo de formulario del arreglo",
-      cantidad: 1, importeUnitario: number(form.costo), ivaAlicuotaId: 5, snapshot: form,
+      cantidad: 1, importeUnitario: number(form.costo),
+      ...(formDiscount > 0 ? { descuento: formDiscount } : {}),
+      ivaAlicuotaId: 5, snapshot: form,
     });
   }
   const assignedIds = (assignments.data ?? []).map((row) => text(record(row).operacion_id)).filter(Boolean);
@@ -926,13 +946,18 @@ async function getCanonicalArreglo(tenantId: string, arregloId: string, receptor
 async function getCanonicalVenta(tenantId: string, operationId: string, receptor: ReceptorResolution = "PERFIL"): Promise<CanonicalSource> {
   const supabase = await createClient();
   const { data, error } = await supabase
-    .from("operaciones").select("id, tipo, taller_id, fecha, observaciones, operaciones_venta(cliente_id)")
+    .from("operaciones").select("id, tipo, taller_id, fecha, observaciones, monto_total, operaciones_venta(cliente_id)")
     .eq("id", operationId).eq("tenant_id", tenantId).maybeSingle();
   if (error || !data) throw new FacturacionValidationError("Venta no encontrada");
   const operation = record(data);
   if (text(operation.tipo) !== "VENTA") throw new FacturacionValidationError("Sólo una venta puede facturarse desde Operaciones");
   const resolved = await resolveStockLines(tenantId, [operationId], "VENTA");
-  const total = resolved.lineas.reduce((sum, line) => sum + line.subtotal, 0);
+  const total = operation.monto_total != null
+    ? number(operation.monto_total)
+    : resolved.lineas.reduce(
+      (sum, line) => sum + centsToAmount(amountToCents(line.subtotal) - amountToCents(line.descuento ?? 0)),
+      0,
+    );
   const rawVenta = operation.operaciones_venta;
   const venta = Array.isArray(rawVenta) ? rawVenta[0] : (rawVenta as Record<string, unknown> | null | undefined);
   const clienteId = nullable(venta?.cliente_id) ?? nullable(operation.cliente_id);
@@ -1184,6 +1209,7 @@ export function parseFacturaDraftInput(value: unknown): FacturaDraftInput {
     ...(row.incluirObservaciones === true ? { incluirObservaciones: true, observaciones: observaciones ?? "" } : {}),
     ...(row.incluirPatente === true ? { incluirPatente: true } : {}),
     ...(row.ocultarPreciosLineas === true ? { ocultarPreciosLineas: true } : {}),
+    ...(row.mostrarDescuento === true && row.ocultarPreciosLineas !== true ? { mostrarDescuento: true } : {}),
     ...(row.incluirRedesSociales === true ? { incluirRedesSociales: true } : {}),
     receptor: {
       ...(receiver.modo !== undefined ? { modo: receiver.modo as FacturaReceptorModo } : {}),
@@ -1578,6 +1604,7 @@ export function normalizedFacturaIntent(origenTipo: FacturaOrigenTipo, origenId:
     ...(input.incluirObservaciones === true ? { observaciones: text(input.observaciones) } : {}),
     ...(input.incluirPatente === true ? { incluirPatente: true } : {}),
     ...(input.ocultarPreciosLineas === true ? { ocultarPreciosLineas: true } : {}),
+    ...(input.mostrarDescuento === true && input.ocultarPreciosLineas !== true ? { mostrarDescuento: true } : {}),
     ...(input.incluirRedesSociales === true ? { incluirRedesSociales: true } : {}) };
 }
 
@@ -1888,6 +1915,7 @@ function facturaPresentacion(
     ...(observaciones ? { observaciones } : {}),
     ...(patente ? { patente } : {}),
     ...(input.ocultarPreciosLineas === true ? { ocultarPreciosLineas: true as const } : {}),
+    ...(input.mostrarDescuento === true && input.ocultarPreciosLineas !== true ? { mostrarDescuento: true as const } : {}),
     ...(redesSociales ? { redesSociales } : {}),
   };
 }
@@ -1901,14 +1929,26 @@ function parsePresentacion(value: unknown): FacturaPresentacion {
     ...(observaciones ? { observaciones } : {}),
     ...(patente ? { patente } : {}),
     ...(row.ocultarPreciosLineas === true ? { ocultarPreciosLineas: true as const } : {}),
+    ...(row.mostrarDescuento === true && row.ocultarPreciosLineas !== true ? { mostrarDescuento: true as const } : {}),
     ...(tieneRedesSociales(redesSociales) ? { redesSociales } : {}),
   };
 }
 
+function presentationSubtotal(line: FacturaLinea): number {
+  const originals = line.snapshot?.detalleSimplificado === true && Array.isArray(line.snapshot.lineasOriginales)
+    ? line.snapshot.lineasOriginales
+    : null;
+  if (!originals?.length) return line.subtotal;
+  const totalCents = originals.reduce((sum, orig) => sum + amountToCents(number(record(orig).subtotal)), 0);
+  return centsToAmount(totalCents);
+}
+
 function revisionLine(line: FacturaLinea): FacturaRevisionLinea {
+  const descuento = line.descuento ?? 0;
   return {
     ordinal: line.ordinal, origen: line.origen, descripcion: line.descripcion, codigo: line.codigo ?? null,
-    cantidad: line.cantidad, importeUnitario: line.importeUnitario, subtotal: line.subtotal,
+    cantidad: line.cantidad, importeUnitario: line.importeUnitario, subtotal: presentationSubtotal(line),
+    ...(descuento > 0 ? { descuento } : {}),
     tratamientoIva: line.tratamientoIva, ivaAlicuota: line.ivaAlicuota, importeNeto: line.importeNeto,
     importeIva: line.importeIva, importeTotal: line.importeTotal, importeMostrado: importeLineaMostrado(line),
   };
@@ -2003,6 +2043,7 @@ export async function buildFacturaPreviewHtml(revision: FacturaRevision): Promis
       cantidad: line.cantidad,
       importeUnitario: line.importeUnitario,
       subtotal: line.subtotal,
+      ...(line.descuento && line.descuento > 0 ? { descuento: line.descuento } : {}),
       importeTotal: line.importeMostrado,
       tratamientoIva: line.tratamientoIva,
       ivaAlicuota: line.ivaAlicuota,
@@ -2012,9 +2053,11 @@ export async function buildFacturaPreviewHtml(revision: FacturaRevision): Promis
 }
 
 function fiscalPdfLine(line: FacturaLinea): FiscalPdfLine {
+  const descuento = line.descuento ?? 0;
   return {
     codigo: line.codigo ?? null, descripcion: line.descripcion, cantidad: line.cantidad,
-    importeUnitario: line.importeUnitario, subtotal: line.subtotal,
+    importeUnitario: line.importeUnitario, subtotal: presentationSubtotal(line),
+    ...(descuento > 0 ? { descuento } : {}),
     importeTotal: importeLineaMostrado(line),
     tratamientoIva: line.tratamientoIva, ivaAlicuota: line.ivaAlicuota,
   };
@@ -2531,15 +2574,22 @@ export async function getDevolucionesDisponibles(tenantId: string, facturaId: st
 }
 function mapLine(value: unknown): FacturaLinea {
   const row = record(value);
+  const snap = record(row.snapshot);
+  const descuento = row.descuento != null
+    ? number(row.descuento)
+    : snap.descuento != null
+      ? number(snap.descuento)
+      : 0;
   return {
     ordinal: number(row.ordinal), origen: text(row.origen) as FacturaLinea["origen"],
     sourceId: nullable(row.source_id), descripcion: text(row.descripcion), codigo: nullable(row.codigo),
     cantidad: number(row.cantidad), importeUnitario: number(row.importe_unitario), subtotal: number(row.subtotal),
+    ...(descuento > 0 ? { descuento } : {}),
     tratamientoIva: (text(row.tratamiento_iva) || "GRAVADO") as FacturaLinea["tratamientoIva"],
     ivaAlicuotaId: row.iva_alicuota_id == null ? null : number(row.iva_alicuota_id),
     ivaAlicuota: number(row.iva_alicuota), importeNeto: number(row.importe_neto),
     importeIva: number(row.importe_iva), importeTotal: number(row.importe_total),
-    snapshot: record(row.snapshot),
+    snapshot: snap,
   };
 }
 

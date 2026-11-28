@@ -316,6 +316,44 @@ describe("FacturaElectronicaModal", () => {
     expect(calls(`POST ${ENDPOINT}`)[0].body).toMatchObject({ ocultarPreciosLineas: true });
   });
 
+  it("permite mostrar subtotal y descuento por línea sólo cuando mostrar precios por línea está encendido", async () => {
+    await renderLoaded();
+    fireEvent.click(screen.getByTestId("modal-submit"));
+    await waitFor(() => expect(screen.getByTestId("factura-confirmar-emitir")).toBeEnabled());
+
+    const toggleDescuento = screen.getByTestId("factura-mostrar-descuentos");
+    expect(toggleDescuento).toBeEnabled();
+    expect(toggleDescuento).toHaveAttribute("aria-checked", "false");
+    expect(calls("POST /api/facturacion/previsualizacion")[0].body).not.toHaveProperty("mostrarDescuento");
+
+    fireEvent.click(toggleDescuento);
+    expect(toggleDescuento).toHaveAttribute("aria-checked", "true");
+    await waitFor(() => expect(calls("POST /api/facturacion/previsualizacion").at(-1)?.body).toMatchObject({ mostrarDescuento: true }));
+    await waitFor(() => expect(screen.getByTestId("factura-confirmar-emitir")).toBeEnabled());
+
+    // Al apagar mostrar precios por línea, el toggle de descuentos se deshabilita y deja de enviarse.
+    fireEvent.click(screen.getByTestId("factura-mostrar-precios-lineas"));
+    expect(toggleDescuento).toBeDisabled();
+    expect(toggleDescuento).toHaveAttribute("aria-checked", "false");
+    expect(screen.getByText(/Encendé mostrar precios por línea para activarlo/)).toBeInTheDocument();
+    await waitFor(() => {
+      const lastBody = calls("POST /api/facturacion/previsualizacion").at(-1)?.body;
+      expect(lastBody).toMatchObject({ ocultarPreciosLineas: true });
+      expect(lastBody).not.toHaveProperty("mostrarDescuento");
+    });
+
+    // Al volver a encender los precios, vuelve a quedar habilitado y conserva el estado previo.
+    fireEvent.click(screen.getByTestId("factura-mostrar-precios-lineas"));
+    expect(toggleDescuento).toBeEnabled();
+    expect(toggleDescuento).toHaveAttribute("aria-checked", "true");
+    await waitFor(() => expect(calls("POST /api/facturacion/previsualizacion").at(-1)?.body).toMatchObject({ mostrarDescuento: true }));
+    await waitFor(() => expect(screen.getByTestId("factura-confirmar-emitir")).toBeEnabled());
+
+    fireEvent.click(screen.getByTestId("factura-confirmar-emitir"));
+    await waitFor(() => expect(calls(`POST ${ENDPOINT}`)).toHaveLength(1));
+    expect(calls(`POST ${ENDPOINT}`)[0].body).toMatchObject({ mostrarDescuento: true });
+  });
+
   it("muestra las opciones en una columna junto al visor y la pliega a un riel para darle más ancho", async () => {
     await renderLoaded();
     fireEvent.click(screen.getByTestId("modal-submit"));

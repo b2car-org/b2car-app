@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Car, ChevronDown, ChevronLeft, CircleAlert, FileText, MessageSquareText, ReceiptText, Settings2, Share2, Tags } from "lucide-react";
+import { Car, ChevronDown, ChevronLeft, CircleAlert, FileText, MessageSquareText, Percent, ReceiptText, Settings2, Share2, Tags } from "lucide-react";
 import Modal from "@/app/components/ui/Modal";
 import ModalMessage from "@/app/components/ui/ModalMessage";
 import Button from "@/app/components/ui/Button";
@@ -52,6 +52,7 @@ type FacturaDraftBody = {
   observaciones?: string;
   incluirPatente?: true;
   ocultarPreciosLineas?: true;
+  mostrarDescuento?: true;
   incluirRedesSociales?: true;
   receptor: {
     modo: "CLIENTE" | "OTRO";
@@ -104,6 +105,7 @@ export default function FacturaElectronicaModal({ open, arregloId, operacionId, 
   const [observaciones, setObservaciones] = useState("");
   const [incluirPatente, setIncluirPatente] = useState(false);
   const [mostrarPreciosLineas, setMostrarPreciosLineas] = useState(true);
+  const [mostrarDescuentos, setMostrarDescuentos] = useState(false);
   // Activado por defecto cuando el taller tiene redes configuradas.
   const [incluirRedesSociales, setIncluirRedesSociales] = useState(true);
   // Plegar las opciones deja más lugar al visor; la elección se conserva al volver a revisar.
@@ -201,6 +203,7 @@ export default function FacturaElectronicaModal({ open, arregloId, operacionId, 
         setObservaciones(data.preflight.observacionesOrigen ?? "");
         setIncluirPatente(false);
         setMostrarPreciosLineas(true);
+        setMostrarDescuentos(false);
         setIncluirRedesSociales(tieneRedesSociales(data.preflight.redesSociales));
         setFechas(data.preflight.fechasDefault);
       })
@@ -284,6 +287,7 @@ export default function FacturaElectronicaModal({ open, arregloId, operacionId, 
       ...(incluirObservaciones ? { incluirObservaciones: true as const, observaciones } : {}),
       ...(esArreglo && incluirPatente ? { incluirPatente: true as const } : {}),
       ...(!mostrarPreciosLineas ? { ocultarPreciosLineas: true as const } : {}),
+      ...(mostrarPreciosLineas && mostrarDescuentos ? { mostrarDescuento: true as const } : {}),
       ...(hayRedesSociales && incluirRedesSociales ? { incluirRedesSociales: true as const } : {}),
       receptor: {
         modo: receptor.draft.modo,
@@ -303,7 +307,7 @@ export default function FacturaElectronicaModal({ open, arregloId, operacionId, 
     };
   }, [
     condicionReceptor, condicionVenta, descripcionSimplificada, detalleSimplificado, esArreglo, fceSistema, fechas,
-    hayRedesSociales, incluirObservaciones, incluirPatente, incluirRedesSociales, mostrarPreciosLineas, observaciones,
+    hayRedesSociales, incluirObservaciones, incluirPatente, incluirRedesSociales, mostrarDescuentos, mostrarPreciosLineas, observaciones,
     receptor.draft,
   ]);
   const draftKey = JSON.stringify(draftBody);
@@ -439,8 +443,8 @@ export default function FacturaElectronicaModal({ open, arregloId, operacionId, 
   // Un texto de las opciones de la vista previa inválido frena la actualización y la emisión.
   const opcionesIssue = descripcionIssue ?? observacionesIssue;
   const opcionesActivas = [
-    esArreglo && detalleSimplificado, !mostrarPreciosLineas, incluirObservaciones, esArreglo && incluirPatente,
-    hayRedesSociales && incluirRedesSociales,
+    esArreglo && detalleSimplificado, !mostrarPreciosLineas, mostrarPreciosLineas && mostrarDescuentos,
+    incluirObservaciones, esArreglo && incluirPatente, hayRedesSociales && incluirRedesSociales,
   ].filter(Boolean).length;
   const actualizandoRevision = revisando || (!revisionVigente && !opcionesIssue && !error);
   // Con la columna lateral plegada queda un riel con un ícono por opción.
@@ -448,6 +452,7 @@ export default function FacturaElectronicaModal({ open, arregloId, operacionId, 
   const opcionesRiel = [
     esArreglo ? { key: "detalle", Icon: FileText, label: "Simplificar el detalle", activa: detalleSimplificado } : null,
     { key: "precios", Icon: Tags, label: "Mostrar precios por línea", activa: mostrarPreciosLineas },
+    { key: "descuentos", Icon: Percent, label: "Mostrar descuento", activa: mostrarPreciosLineas && mostrarDescuentos },
     { key: "observaciones", Icon: MessageSquareText, label: "Agregar observaciones", activa: incluirObservaciones },
     esArreglo ? { key: "patente", Icon: Car, label: "Agregar patente", activa: incluirPatente } : null,
     { key: "redes", Icon: Share2, label: "Mostrar redes sociales", activa: hayRedesSociales && incluirRedesSociales },
@@ -919,6 +924,28 @@ export default function FacturaElectronicaModal({ open, arregloId, operacionId, 
                               label="Mostrar precios por línea"
                               disabled={emitiendo}
                               data-testid="factura-mostrar-precios-lineas"
+                            />
+                          </label>
+                        </div>
+                        <div style={styles.opcionBloque}>
+                          <label style={{ ...styles.opcionItem, ...(mostrarPreciosLineas ? {} : { ...styles.opcionItemDisabled, opacity: 0.55 }) }}>
+                            <span style={styles.toggleIconPill}>
+                              <Percent size={15} color={mostrarPreciosLineas && mostrarDescuentos ? COLOR.ACCENT.PRIMARY : COLOR.TEXT.SECONDARY} />
+                            </span>
+                            <span style={styles.opcionTexto}>
+                              <span style={styles.opcionLabel}>Mostrar descuento</span>
+                              <span style={styles.opcionDetalle}>
+                                {mostrarPreciosLineas
+                                  ? "Columnas de subtotal y descuento por línea"
+                                  : "Encendé mostrar precios por línea para activarlo"}
+                              </span>
+                            </span>
+                            <Toggle
+                              checked={mostrarPreciosLineas && mostrarDescuentos}
+                              onChange={(checked) => { invalidatePendingRevision(); setMostrarDescuentos(checked); }}
+                              label="Mostrar descuento"
+                              disabled={emitiendo || !mostrarPreciosLineas}
+                              data-testid="factura-mostrar-descuentos"
                             />
                           </label>
                         </div>

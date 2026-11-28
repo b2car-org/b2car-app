@@ -54,6 +54,7 @@ export type FiscalPdfLine = {
   cantidad: number;
   importeUnitario: number;
   subtotal: number;
+  descuento?: number;
   importeTotal?: number;
   /** Tratamiento y alícuota de IVA de la línea: permiten rotular el IVA del pie con su porcentaje. */
   tratamientoIva?: TratamientoIva;
@@ -148,15 +149,43 @@ function formatAmount(value: number): string {
   return formatArs(value, { minDecimals: 2, maxDecimals: 2 });
 }
 
-export function fiscalPdfUnitPrice(line: FiscalPdfLine): { value: number; maxDecimals: number } {
-  return precioUnitarioMostrado(line, line.importeTotal ?? line.subtotal);
+function lineDisplayAmounts(line: FiscalPdfLine): {
+  grossSubtotal: number;
+  descuento: number;
+  finalTotal: number;
+} {
+  const finalTotal = line.importeTotal ?? line.subtotal;
+  const rawDescuento = Math.max(0, line.descuento ?? 0);
+  const rawGross = line.subtotal;
+  const rawNet = rawGross - rawDescuento;
+
+  if (rawNet > 0 && Math.abs(finalTotal - rawNet) > 0.005) {
+    const grossSubtotal = Math.round(((rawGross * finalTotal) / rawNet) * 100) / 100;
+    const descuento = Math.max(0, Math.round((grossSubtotal - finalTotal) * 100) / 100);
+    return { grossSubtotal, descuento, finalTotal };
+  }
+  return {
+    grossSubtotal: rawGross,
+    descuento: rawDescuento,
+    finalTotal,
+  };
 }
 
-function printableRows(lines: FiscalPdfLine[], font: PDFFont): PrintableRow[] {
+export function fiscalPdfUnitPrice(line: FiscalPdfLine, showDiscounts = false): { value: number; maxDecimals: number } {
+  if (!showDiscounts) {
+    return precioUnitarioMostrado(line, line.importeTotal ?? line.subtotal);
+  }
+  const { grossSubtotal } = lineDisplayAmounts(line);
+  return precioUnitarioMostrado(line, grossSubtotal);
+}
+
+function printableRows(lines: FiscalPdfLine[], font: PDFFont, showDiscounts = false): PrintableRow[] {
   const output: PrintableRow[] = [];
+  const maxDescriptionWidth = showDiscounts ? 163 : 230;
   for (const line of lines) {
-    const unitPrice = fiscalPdfUnitPrice(line);
-    const wrapped = wrapText(line.descripcion || "-", font, 8, 230);
+    const unitPrice = fiscalPdfUnitPrice(line, showDiscounts);
+    const { grossSubtotal, descuento, finalTotal } = lineDisplayAmounts(line);
+    const wrapped = wrapText(line.descripcion || "-", font, 8, maxDescriptionWidth);
     for (let offset = 0; offset < wrapped.length; offset += 28) {
       const descriptionLines = wrapped.slice(offset, offset + 28);
       output.push({
@@ -165,7 +194,9 @@ function printableRows(lines: FiscalPdfLine[], font: PDFFont): PrintableRow[] {
         cantidad: offset === 0 ? line.cantidad : 0,
         importeUnitario: offset === 0 ? unitPrice.value : 0,
         unitarioMaxDecimales: offset === 0 ? unitPrice.maxDecimals : 2,
-        subtotal: offset === 0 ? (line.importeTotal ?? line.subtotal) : 0,
+        subtotal: offset === 0 ? (showDiscounts ? grossSubtotal : finalTotal) : 0,
+        descuento: offset === 0 ? descuento : 0,
+        importeTotal: offset === 0 ? finalTotal : 0,
         descriptionLines,
         continuation: offset > 0,
         height: rowHeight(descriptionLines.length),
@@ -507,31 +538,67 @@ function showLinePrices(invoice: FiscalPdfInvoice): boolean {
   return invoice.presentacion?.ocultarPreciosLineas !== true;
 }
 
-function drawTableHeader(page: Surface, y: number, fonts: Fonts, showPrices: boolean) {
+/** Discrimina subtotal bruto y descuento por línea sólo si los precios por línea están visibles. */
+function showLineDiscounts(invoice: FiscalPdfInvoice): boolean {
+  return showLinePrices(invoice) && invoice.presentacion?.mostrarDescuento === true;
+}
+
+function drawTableHeader(
+  page: Surface,
+  y: number,
+  fonts: Fonts,
+  showPrices: boolean,
+  showDiscounts: boolean,
+) {
   page.drawRectangle({ x: MARGIN, y: y - 21, width: CONTENT_WIDTH, height: 21, color: rgb(0.18, 0.18, 0.18) });
-  const headers: [string, number][] = [
-    ["CÓDIGO", 46],
-    ["PRODUCTO / SERVICIO", 109],
-    ["CANTIDAD", 357],
-    ...(showPrices ? [["PRECIO UNIT.", 421], ["SUBTOTAL", 505]] as [string, number][] : []),
-  ];
+  const headers: [string, number][] = showPrices && showDiscounts
+    ? [
+      ["CÓDIGO", 44],
+      ["PRODUCTO / SERVICIO", 102],
+      ["CANTIDAD", 273],
+      ["PRECIO UNIT.", 322],
+      ["SUBTOTAL", 392],
+      ["DESCUENTO", 445],
+      ["TOTAL", 528],
+    ]
+    : [
+      ["CÓDIGO", 46],
+      ["PRODUCTO / SERVICIO", 109],
+      ["CANTIDAD", 357],
+      ...(showPrices ? [["PRECIO UNIT.", 421], ["SUBTOTAL", 505]] as [string, number][] : []),
+    ];
   for (const [label, x] of headers) page.drawText(label, { x, y: y - 14, font: fonts.bold, size: 7.5, color: rgb(1, 1, 1) });
 }
 
-function drawRows(page: Surface, rows: PrintableRow[], startY: number, fonts: Fonts, showPrices: boolean): number {
+function drawRows(
+  page: Surface,
+  rows: PrintableRow[],
+  startY: number,
+  fonts: Fonts,
+  showPrices: boolean,
+  showDiscounts: boolean,
+): number {
   let y = startY - 21;
+  const codeX = showPrices && showDiscounts ? 44 : 46;
+  const descX = showPrices && showDiscounts ? 102 : 109;
+  const qtyCenterX = showPrices && showDiscounts ? 292 : 383;
   for (const row of rows) {
     const textY = y - ROW_TEXT_OFFSET;
     if (!row.continuation) {
-      page.drawText(row.codigo || "-", { x: 46, y: textY, font: fonts.regular, size: 8 });
-      drawCentered(page, formatNumber(row.cantidad), 383, textY, fonts.regular, 8);
-      if (showPrices) {
+      page.drawText(row.codigo || "-", { x: codeX, y: textY, font: fonts.regular, size: 8 });
+      drawCentered(page, formatNumber(row.cantidad), qtyCenterX, textY, fonts.regular, 8);
+      if (showPrices && showDiscounts) {
+        drawRight(page, formatArs(row.importeUnitario, { minDecimals: 2, maxDecimals: row.unitarioMaxDecimales ?? 2 }), 372, textY, fonts.regular, 8);
+        drawRight(page, formatAmount(row.subtotal), 432, textY, fonts.regular, 8);
+        drawRight(page, formatAmount(row.descuento ?? 0), 492, textY, fonts.regular, 8);
+        drawRight(page, formatAmount(row.importeTotal ?? row.subtotal), 552, textY, fonts.regular, 8);
+      } else if (showPrices) {
         drawRight(page, formatArs(row.importeUnitario, { minDecimals: 2, maxDecimals: row.unitarioMaxDecimales ?? 2 }), 482, textY, fonts.regular, 8);
         drawRight(page, formatAmount(row.subtotal), 550, textY, fonts.regular, 8);
       }
     }
     row.descriptionLines.forEach((line, index) => {
-      page.drawText(line || " ", { x: row.fullWidth ? 46 : 109, y: textY - index * 10, font: fonts.regular, size: 8 });
+      page.drawText(line || " ", { x: row.fullWidth ? codeX : descX, y: textY - index * 10, font: fonts.regular, size: 8 });
     });
     y -= row.height;
     page.drawLine({ start: { x: MARGIN, y }, end: { x: PAGE_WIDTH - MARGIN, y }, thickness: 0.35, color: rgb(0.82, 0.82, 0.82) });
@@ -749,11 +816,13 @@ function htmlSurface(page: HtmlPage): FiscalSurface {
  * layout fiscal; `openPage` entrega la superficie de cada hoja, en orden.
  */
 async function composeFiscalInvoice(invoice: FiscalPdfInvoice, fonts: Fonts, openPage: () => FiscalSurface) {
+  const showPrices = showLinePrices(invoice);
+  const showDiscounts = showLineDiscounts(invoice);
   const headerLayout = getFirstHeaderLayout(invoice, fonts);
   const firstTableY = firstTableStart(invoice, headerLayout.receiverExtraHeight);
   const footerLayout = getFooterLayout(invoice, fonts);
   const rows = [
-    ...printableRows(invoice.lineas, fonts.regular),
+    ...printableRows(invoice.lineas, fonts.regular, showDiscounts),
     ...observacionesRows(invoice, fonts.regular),
     ...remitoRows(invoice, fonts.regular),
   ];
@@ -770,8 +839,8 @@ async function composeFiscalInvoice(invoice: FiscalPdfInvoice, fonts: Fonts, ope
     const tableStart = printablePage.continuation ? CONTINUATION_TABLE_TOP : firstTableY;
     // Una hoja que sólo continúa el pie no repite el encabezado de la tabla.
     if (printablePage.rows.length || !printablePage.continuation) {
-      drawTableHeader(page, tableStart, fonts, showLinePrices(invoice));
-      drawRows(page, printablePage.rows, tableStart, fonts, showLinePrices(invoice));
+      drawTableHeader(page, tableStart, fonts, showPrices, showDiscounts);
+      drawRows(page, printablePage.rows, tableStart, fonts, showPrices, showDiscounts);
     }
     if (printablePage.footer === "bottom") await drawFooter(page, invoice, fonts, footerLayout);
     if (printablePage.footer === "top") await drawFooter(page, invoice, fonts, footerLayout, FOOTER_TOP_ON_OWN_PAGE - footerLayout.top);

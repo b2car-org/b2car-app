@@ -159,9 +159,14 @@ export function fiscalizeLineas(
       throw new FacturacionValidationError("La cantidad de una línea no es válida");
     }
     const sourceSubtotal = amountToCents(source.subtotal);
+    const sourceDescuento = source.descuento ? amountToCents(source.descuento) : 0;
+    if (sourceDescuento < 0 || sourceDescuento > sourceSubtotal) {
+      throw new FacturacionValidationError("El descuento de una línea no es válido");
+    }
     if (!Number.isFinite(tasaIvaComercial) || tasaIvaComercial < 0) throw new FacturacionValidationError("La tasa IVA comercial no es válida");
+    const baseDescontada = sourceSubtotal - sourceDescuento;
     // tasa_iva is a decimal fraction (e.g. .21), matching PostgreSQL numeric math.
-    const subtotalComercial = !preciosIncluyenIva ? Math.round(sourceSubtotal * (1 + tasaIvaComercial)) : sourceSubtotal;
+    const subtotalComercial = !preciosIncluyenIva ? Math.round(baseDescontada * (1 + tasaIvaComercial)) : baseDescontada;
     const unitarioFuente = amountToCents(source.importeUnitario);
     if (Math.round(source.cantidad * unitarioFuente) !== sourceSubtotal) {
       throw new FacturacionValidationError("El subtotal no coincide con cantidad por precio unitario");
@@ -200,6 +205,7 @@ export function fiscalizeLineas(
       ...source,
       importeUnitario: centsToAmount(unitarioFuente),
       subtotal: centsToAmount(sourceSubtotal),
+      ...(sourceDescuento > 0 ? { descuento: centsToAmount(sourceDescuento) } : {}),
       tratamientoIva: tratamiento,
       ivaAlicuotaId: alicuotaId,
       ivaAlicuota: porcentaje,
@@ -314,6 +320,7 @@ export function buildComprobantePayload(input: {
     const grouped = new Map<number, { BaseImp: number; Importe: number }>();
     input.lineas.forEach((line) => {
       if (line.tratamientoIva !== "GRAVADO" || !line.ivaAlicuotaId) return;
+      if ((line.importeNeto ?? 0) === 0 && (line.importeIva ?? 0) === 0) return;
       const current = grouped.get(line.ivaAlicuotaId) ?? { BaseImp: 0, Importe: 0 };
       current.BaseImp += line.importeNeto ?? 0;
       current.Importe += line.importeIva ?? 0;

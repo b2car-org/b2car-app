@@ -11,19 +11,37 @@ CREATE FUNCTION public._asignar_repuestos_existentes_a_arreglo (
   SET search_path TO 'public'
   AS $function$
 DECLARE
-  v_item jsonb;
+  v_item                   jsonb;
+  v_ordinal                bigint;
+  v_stock_id               uuid;
+  v_compra_idempotency_key uuid;
 BEGIN
   IF p_repuestos IS NULL OR jsonb_array_length(p_repuestos) = 0 THEN RETURN; END IF;
-  FOR v_item IN SELECT * FROM jsonb_array_elements(p_repuestos) LOOP
+  FOR v_item, v_ordinal IN
+    SELECT elemento.item, elemento.ordinality
+    FROM jsonb_array_elements(p_repuestos) WITH ORDINALITY AS elemento(item, ordinality)
+    ORDER BY elemento.ordinality
+  LOOP
+    v_stock_id := (v_item ->> 'stock_id')::uuid;
+    v_compra_idempotency_key := CASE
+      WHEN p_idempotency_key IS NULL THEN NULL
+      ELSE md5(format(
+        'arreglo-compra:v1:%s:%s:%s',
+        p_idempotency_key,
+        v_stock_id,
+        v_ordinal
+      ))::uuid
+    END;
+
     PERFORM public.rpc_asignar_repuesto_existente_con_compra(
       p_arreglo_id := p_arreglo_id, p_taller_id := p_taller_id,
-      p_stock_id := (v_item ->> 'stock_id')::uuid, p_cantidad := (v_item ->> 'cantidad')::int,
+      p_stock_id := v_stock_id, p_cantidad := (v_item ->> 'cantidad')::int,
       p_monto_unitario := (v_item ->> 'monto_unitario')::numeric,
       p_precio_compra := NULLIF(v_item ->> 'precio_compra', '')::numeric,
       p_categoria_arreglo_id := NULLIF(v_item ->> 'categoria_arreglo_id', '')::uuid,
       p_empleado_id := NULLIF(v_item ->> 'empleado_id', '')::uuid,
       p_cuenta_id := p_cuenta_id,
-      p_idempotency_key := p_idempotency_key,
+      p_idempotency_key := v_compra_idempotency_key,
       p_descuento := COALESCE(NULLIF(v_item ->> 'descuento', '')::numeric, 0)
     );
   END LOOP;

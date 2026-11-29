@@ -333,7 +333,16 @@ export function OperacionFormProvider({
 
   const setTipo = useCallback(
     (value: TipoOperacion) => {
-      if (isTipoEnabled(value)) setTipoState(value);
+      if (!isTipoEnabled(value)) return;
+      setTipoState(value);
+      if (value !== "VENTA") {
+        setLineas((prev) =>
+          prev.map((l) => {
+            const subtotal = Math.round(((Number(l.cantidad) || 0) * (Number(l.unitario) || 0)) * 100) / 100;
+            return { ...l, descuento: 0, subtotal, total: subtotal };
+          }),
+        );
+      }
     },
     [isTipoEnabled],
   );
@@ -665,10 +674,9 @@ export function OperacionFormProvider({
     try {
       return calcularIvaTotalDesdeBases(lineas.map((linea, index) => {
         const sub = (Number(linea.cantidad) || 0) * (Number(linea.unitario) || 0);
-        const desc = Number(linea.descuento) || 0;
         return {
           key: String(index),
-          importe: Math.max(0, sub - desc),
+          importe: Math.max(0, sub),
           ivaAlicuotaId: linea.ivaAlicuotaId ?? stockById.get(linea.stockId)?.ivaAlicuotaId ?? 5,
         };
       }));

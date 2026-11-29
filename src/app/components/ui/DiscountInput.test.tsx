@@ -22,7 +22,7 @@ describe("DiscountInput", () => {
     expect((input as HTMLInputElement).value).toBe("2000");
   });
 
-  it("permite alternar a modo porcentaje y calcula el monto correctamente", () => {
+  it("topea en 100 al cambiar a porcentaje si el valor es mayor a 100", () => {
     const onDescuentoChange = vi.fn();
     render(
       <DiscountInput
@@ -33,17 +33,12 @@ describe("DiscountInput", () => {
       />
     );
 
-    const toggleBtn = screen.getByRole("button", { name: "$" });
-    fireEvent.click(toggleBtn);
+    const percentBtn = screen.getByRole("button", { name: "%" });
+    fireEvent.click(percentBtn);
 
-    // Ahora el botón muestra '%' y el input tiene 20%
-    expect(screen.getByRole("button", { name: "%" })).toBeDefined();
     const percentInput = screen.getByLabelText("Descuento porcentaje");
-    expect((percentInput as HTMLInputElement).value).toBe("20");
-
-    // Cambiar porcentaje a 15%
-    fireEvent.change(percentInput, { target: { value: "15" } });
-    expect(onDescuentoChange).toHaveBeenCalledWith(1500);
+    expect((percentInput as HTMLInputElement).value).toBe("100");
+    expect(onDescuentoChange).toHaveBeenCalledWith(10000);
   });
 
   it("restringe el monto al subtotal", () => {

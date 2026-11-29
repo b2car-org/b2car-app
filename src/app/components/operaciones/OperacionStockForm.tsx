@@ -7,10 +7,7 @@ import { COLOR } from "@/theme/theme";
 import Button from "@/app/components/ui/Button";
 import ObservacionesCollapsible from "@/app/components/ui/ObservacionesCollapsible";
 import PagoCondicionSection from "@/app/components/finanzas/PagoCondicionSection";
-import OperacionLineaEditor, {
-  OPERACION_LINE_GRID_TEMPLATE,
-  OPERACION_LINE_GRID_TEMPLATE_WITH_IVA,
-} from "./OperacionLineaEditor";
+import OperacionLineaEditor, { getOperacionLineGridTemplate } from "./OperacionLineaEditor";
 import { useOperacionForm } from "./OperacionFormContext";
 import OperacionFacturaPercepciones from "./OperacionFacturaPercepciones";
 
@@ -99,7 +96,11 @@ export default function OperacionStockForm() {
     && puedeCargarComprobante
     && factura.activa
     && (factura.draft.clase === "A" || factura.draft.clase === "B");
-  const lineGridTemplate = showIvaAlicuota ? OPERACION_LINE_GRID_TEMPLATE_WITH_IVA : OPERACION_LINE_GRID_TEMPLATE;
+  const showDescuento = tipo === "VENTA";
+  const lineGridTemplate = getOperacionLineGridTemplate({
+    showIva: showIvaAlicuota,
+    showDescuento,
+  });
   const selectedProveedor = proveedores.find((p) => p.id === proveedorId);
   const selectedCliente = clientes.find((c) => c.id === clienteId);
   const contraparteNombre = tipo === "VENTA" ? selectedCliente?.nombre : selectedProveedor?.nombre;
@@ -156,7 +157,7 @@ export default function OperacionStockForm() {
             </div>
             {showIvaAlicuota ? <div style={{ textAlign: "center" }}>ALÍCUOTA IVA</div> : null}
             <div style={{ textAlign: "right" }}>UNITARIO</div>
-            <div style={{ textAlign: "right" }}>DESC.</div>
+            {showDescuento ? <div style={{ textAlign: "right" }}>DESC.</div> : null}
             <div style={{ textAlign: "right" }}>TOTAL</div>
             <div />
           </div>
@@ -326,7 +327,6 @@ const styles = {
   }),
   columnsHeader: css({
     display: "grid",
-    gridTemplateColumns: OPERACION_LINE_GRID_TEMPLATE,
     gap: 10,
     alignItems: "center",
     padding: "10px 12px",

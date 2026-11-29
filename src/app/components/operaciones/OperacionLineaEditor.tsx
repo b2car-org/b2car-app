@@ -24,10 +24,21 @@ export type OperacionLineaDraft = {
   ivaAlicuotaId?: number | null;
 };
 
-export const OPERACION_LINE_GRID_TEMPLATE =
-  "minmax(200px, 1fr) 68px 74px 105px 115px 105px 40px";
-export const OPERACION_LINE_GRID_TEMPLATE_WITH_IVA =
-  "minmax(180px, 1fr) 68px 74px 90px 95px 115px 105px 40px";
+export function getOperacionLineGridTemplate({
+  showIva = false,
+  showDescuento = true,
+}: { showIva?: boolean; showDescuento?: boolean } = {}) {
+  return [
+    showIva ? "minmax(180px, 1fr)" : "minmax(200px, 1fr)",
+    "68px",
+    "74px",
+    ...(showIva ? ["90px"] : []),
+    showIva ? "95px" : "105px",
+    ...(showDescuento ? ["115px"] : []),
+    "105px",
+    "40px",
+  ].join(" ");
+}
 
 const IVA_ALICUOTA_OPTIONS = ALICUOTAS_IVA_ARCA.map((rate) => ({
   value: String(rate.id),
@@ -187,7 +198,11 @@ export default function OperacionLineaEditor({
 
   return (
     <div
-      css={[styles.lineRow, showIvaAlicuota && styles.lineRowWithIva, mobileExpanded && styles.lineRowExpanded]}
+      css={[
+        styles.lineRow,
+        { gridTemplateColumns: getOperacionLineGridTemplate({ showIva: showIvaAlicuota, showDescuento: isVenta }) },
+        mobileExpanded && styles.lineRowExpanded,
+      ]}
       data-testid={`operaciones-line-${index}`}
     >
       <div css={[styles.mobileHeader, !canRemove && styles.mobileHeaderWithoutRemove]} data-mobile-header="">
@@ -389,19 +404,21 @@ export default function OperacionLineaEditor({
         />
       </div>
 
-      <div data-mobile-field="" onFocusCapture={onMobileActivate}>
-        <span css={styles.mobileFieldLabel}>Descuento</span>
-        <DiscountInput
-          subtotal={round2((Number(linea.cantidad) || 0) * (Number(linea.unitario) || 0))}
-          descuento={Number(linea.descuento) || 0}
-          onDescuentoChange={onDescuentoChange}
-          disabled={disabled}
-          dataTestId={`operaciones-line-${index}-descuento`}
-          ariaLabel="Descuento"
-          compact
-          style={{ height: 44 }}
-        />
-      </div>
+      {isVenta ? (
+        <div data-mobile-field="" onFocusCapture={onMobileActivate}>
+          <span css={styles.mobileFieldLabel}>Descuento</span>
+          <DiscountInput
+            subtotal={round2((Number(linea.cantidad) || 0) * (Number(linea.unitario) || 0))}
+            descuento={Number(linea.descuento) || 0}
+            onDescuentoChange={onDescuentoChange}
+            disabled={disabled}
+            dataTestId={`operaciones-line-${index}-descuento`}
+            ariaLabel="Descuento"
+            compact
+            style={{ height: 44 }}
+          />
+        </div>
+      ) : null}
 
       <div data-mobile-field="" onFocusCapture={onMobileActivate}>
         <span css={styles.mobileFieldLabel}>Total</span>
@@ -477,7 +494,6 @@ const styles = {
   } as const,
   lineRow: css({
     display: "grid",
-    gridTemplateColumns: OPERACION_LINE_GRID_TEMPLATE,
     gap: 10,
     alignItems: "center",
     [`@media (max-width: 720px)`]: {
@@ -506,9 +522,6 @@ const styles = {
         transition: "max-height 240ms ease, opacity 180ms ease, visibility 0s linear 240ms",
       },
     },
-  }),
-  lineRowWithIva: css({
-    gridTemplateColumns: OPERACION_LINE_GRID_TEMPLATE_WITH_IVA,
   }),
   lineRowExpanded: css({
     ["@media (max-width: 720px)"]: {

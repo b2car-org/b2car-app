@@ -36,7 +36,7 @@ export default function DiscountInput({
     if (subtotal > 0 && descuento > 0) {
       const pct = Math.round((descuento / subtotal) * 10000) / 100;
       setPercentVal(pct);
-    } else if (descuento === 0) {
+    } else if (descuento === 0 && subtotal > 0) {
       setPercentVal(0);
     }
   }, [descuento, subtotal]);
@@ -44,13 +44,12 @@ export default function DiscountInput({
   const handleSelectMode = (newMode: DiscountMode) => {
     if (disabled) return;
     const targetMode = newMode === mode ? (mode === "amount" ? "percent" : "amount") : newMode;
+    if (targetMode === mode) return;
     setMode(targetMode);
     if (targetMode === "percent") {
-      if (subtotal > 0 && descuento > 0) {
-        setPercentVal(Math.round((descuento / subtotal) * 10000) / 100);
-      } else {
-        setPercentVal(0);
-      }
+      handlePercentChange(descuento);
+    } else {
+      handleAmountChange(percentVal);
     }
   };
 

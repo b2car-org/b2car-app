@@ -222,7 +222,7 @@ export function createOperacionesService(
 						cantidad: l.cantidad ?? 0,
 						cantidad_cumplida: l.cantidad_cumplida !== undefined ? l.cantidad_cumplida : undefined,
 						monto_unitario: l.monto_unitario ?? 0,
-						descuento: l.descuento !== undefined ? Number(l.descuento) : 0,
+						descuento: input.tipo === "VENTA" && l.descuento !== undefined ? Number(l.descuento) : 0,
 						delta_cantidad: l.delta_cantidad ?? 0,
 						iva_alicuota_id: l.iva_alicuota_id ?? 5,
 				  }))

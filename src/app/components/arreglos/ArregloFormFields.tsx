@@ -31,6 +31,12 @@ import ArregloEstadoBadge from "@/app/components/arreglos/ArregloEstadoBadge";
 import ArregloPagoBadge from "@/app/components/arreglos/ArregloPagoBadge";
 import Can from "@/app/components/auth/Can";
 import { Permission } from "@/lib/permissions";
+import ArregloDescuentoGeneralControl from "@/app/components/arreglos/ArregloDescuentoGeneralControl";
+import {
+  detectarPorcentajeDescuentoUniforme,
+  type DescuentoGeneralLine,
+  type DistribuirDescuentoResult,
+} from "@/lib/arreglosDescuentoGeneral";
 
 export type ArregloForm = {
   precios_incluyen_iva?: boolean;
@@ -151,6 +157,7 @@ export default function ArregloFormFields({
     onAdd: onServiciosAdd,
     onUpdate: onServiciosUpdate,
     onDelete: onServiciosDelete,
+    applyDiscounts: applyServiciosDiscounts,
     reset: resetServicios,
   } = useServiciosDraft();
 
@@ -158,6 +165,7 @@ export default function ArregloFormFields({
     items: repuestosDraft,
     onUpsert: onRepuestosUpsert,
     onDelete: onRepuestosDelete,
+    applyDiscounts: applyRepuestosDiscounts,
     reset: resetRepuestos,
   } = useRepuestosDraft();
 
@@ -264,6 +272,47 @@ export default function ArregloFormFields({
   const subtotalBruto = subtotalServiciosBruto + subtotalRepuestosBruto;
   const subtotalNeto = subtotalServicios + subtotalRepuestos;
   const descuentoTotal = Math.max(0, subtotalBruto - subtotalNeto);
+
+  const descuentoGeneralLines = useMemo<DescuentoGeneralLine[]>(() => {
+    const svcLines: DescuentoGeneralLine[] = serviciosActivos
+      .filter((s) => Boolean(s.id))
+      .map((s) => ({
+        id: s.id!,
+        kind: "servicio",
+        subtotal: calcLineSubtotal({
+          cantidad: s.cantidad,
+          horas_facturadas: s.horasFacturadas,
+          precio_hora_facturada: s.precioHoraFacturada,
+        }),
+        descuentoActual: Number(s.descuento) || 0,
+      }));
+    const repLines: DescuentoGeneralLine[] = repuestosDraft
+      .filter((r) => Boolean(r.id))
+      .map((r) => ({
+        id: r.id!,
+        kind: "repuesto",
+        subtotal: calcLineSubtotal({
+          cantidad: r.cantidad,
+          horas_facturadas: null,
+          precio_hora_facturada: r.monto_unitario,
+        }),
+        descuentoActual: Number(r.descuento) || 0,
+      }));
+    return [...svcLines, ...repLines];
+  }, [serviciosActivos, repuestosDraft]);
+
+  const descuentoUniformePct = useMemo(
+    () => detectarPorcentajeDescuentoUniforme(descuentoGeneralLines),
+    [descuentoGeneralLines]
+  );
+
+  const handleApplyDescuentoGeneral = useCallback(
+    (result: DistribuirDescuentoResult) => {
+      applyServiciosDiscounts(result.descuentoById);
+      applyRepuestosDiscounts(result.descuentoById);
+    },
+    [applyServiciosDiscounts, applyRepuestosDiscounts]
+  );
 
   const totalCalculado = useMemo(() => {
     if (preciosIncluyenIva) return subtotalNeto;
@@ -516,7 +565,7 @@ export default function ArregloFormFields({
                   </span>
                   {descuentoTotal > 0 && (
                     <span style={stylesModal.descuentoLabel}>
-                      Descuento: -{descuentoTotalLabel}
+                      Descuento{descuentoUniformePct != null ? ` (${descuentoUniformePct}%)` : ""}: -{descuentoTotalLabel}
                     </span>
                   )}
                   {!preciosIncluyenIva && (
@@ -530,6 +579,15 @@ export default function ArregloFormFields({
                 <span style={stylesModal.totalLabel}>Total</span>
                 <span style={stylesModal.totalValue}>{totalCalculadoLabel}</span>
               </div>
+              <Can permission={Permission.ArreglosPreciosEdit}>
+                <ArregloDescuentoGeneralControl
+                  lines={descuentoGeneralLines}
+                  onApply={handleApplyDescuentoGeneral}
+                  disabled={submitting}
+                  preciosIncluyenIva={preciosIncluyenIva}
+                  tasaIva={IVA_RATE}
+                />
+              </Can>
             </div>
           </Can>
         </div>

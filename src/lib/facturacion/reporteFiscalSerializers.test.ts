@@ -470,4 +470,41 @@ describe("archivos fiscales", () => {
     expect(linesSheet.getCell(14, col("importeIva")).value).toBe(-10.5);
     expect(linesSheet.getCell(14, col("importeTotal")).value).toBe(-60.5);
   });
+
+  it("exporta en XLSX precioUnitario redondeado y concilia Comprobantes/Resumen cuando un descuento sobre cantidad > 1 deja centavos impares", async () => {
+    const header = fiscalTestHeader({
+      importe_neto_gravado: 82.64,
+      importe_iva: 17.36,
+      total: 100,
+    });
+    const line = fiscalTestLine({
+      cantidad: 3,
+      importe_unitario: 48.4,
+      subtotal: 145.2,
+      importe_neto: 82.64,
+      importe_iva: 17.36,
+      importe_total: 100,
+    });
+    const report = buildFiscalReport(
+      { headers: [header], lines: [line], associated: [] },
+      "tenant-a",
+      { ...fiscalTestFilters, format: "xlsx" },
+      fiscalTestCorte,
+    );
+    const workbook = await readXlsx(await serializeFiscalXlsx(report));
+    const summary = workbook.getWorksheet("Resumen")!;
+    const comprobantes = workbook.getWorksheet("Comprobantes")!;
+    const linesSheet = workbook.getWorksheet("Detalle de conceptos")!;
+
+    const lineCol = (key: string) => FISCAL_LINE_COLUMNS.findIndex(c => c.key === key) + 1;
+    const compCol = (key: string) => FISCAL_COLUMNS.findIndex(c => c.key === key) + 1;
+    const totalRow = Array.from({ length: summary.rowCount }, (_, i) => summary.getRow(i + 1))
+      .find(r => r.getCell(1).value === "Total del detalle")!;
+
+    expect(linesSheet.getCell(2, lineCol("cantidad")).value).toBe(3);
+    expect(linesSheet.getCell(2, lineCol("precioUnitario")).value).toBe(33.33);
+    expect(linesSheet.getCell(2, lineCol("importeTotal")).value).toBe(100);
+    expect(comprobantes.getCell(2, compCol("total")).value).toBe(100);
+    expect(totalRow.getCell(6 + FISCAL_MONEY_KEYS.indexOf("total")).value).toBe(100);
+  });
 });

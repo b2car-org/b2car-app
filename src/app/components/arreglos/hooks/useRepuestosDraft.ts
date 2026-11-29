@@ -90,11 +90,29 @@ export function useRepuestosDraft() {
     setItems((prev) => prev.filter((r) => r.id !== id));
   }, []);
 
+  const applyDiscounts = useCallback((discountsById: Record<string, number>) => {
+    setItems((prev) =>
+      prev.map((r) => {
+        if (!r.id || discountsById[r.id] === undefined) return r;
+        const nextDesc = discountsById[r.id];
+        const sub =
+          r.subtotal != null
+            ? Number(r.subtotal)
+            : (Number(r.cantidad) || 0) * (Number(r.monto_unitario) || 0);
+        return {
+          ...r,
+          descuento: nextDesc,
+          ...(r.total != null ? { total: Math.max(0, Math.round((sub - nextDesc) * 100) / 100) } : {}),
+        };
+      })
+    );
+  }, []);
+
   const reset = useCallback(() => {
     setItems([]);
     seq.current = 0;
   }, []);
 
-  return { items, onUpsert, onDelete, reset } as const;
+  return { items, onUpsert, onDelete, applyDiscounts, reset } as const;
 }
 

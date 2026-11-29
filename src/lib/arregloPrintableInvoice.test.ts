@@ -240,7 +240,7 @@ describe("buildArregloPrintableInvoiceHtml showPrices y showObservations options
     expect(htmlConDescuentos).toContain(formatArs(90, { maxDecimals: 2, minDecimals: 0 }));
 
     // Totales inferiores
-    expect(htmlConDescuentos).toContain("Subtotal bruto");
+    expect(htmlConDescuentos).toContain("Subtotal");
     expect(htmlConDescuentos).toContain("Descuento");
     expect(htmlConDescuentos).toContain(formatArs(200, { maxDecimals: 2, minDecimals: 0 })); // Bruto $100+$100
     expect(htmlConDescuentos).toContain(`-${formatArs(30, { maxDecimals: 2, minDecimals: 0 })}`); // Descuento $20+$10

@@ -10,6 +10,8 @@ export interface ArregloTotalsFooterProps {
   total: number;
   subtotal?: number;
   descuento?: number;
+  descuentoPorcentaje?: number | null;
+  descuentoGeneralSlot?: React.ReactNode;
   preciosIncluyenIva?: boolean;
   precioSinIva?: number;
   totalCobrado?: number;
@@ -22,6 +24,8 @@ export default function ArregloTotalsFooter({
   total,
   subtotal,
   descuento,
+  descuentoPorcentaje,
+  descuentoGeneralSlot,
   preciosIncluyenIva = true,
   precioSinIva,
   totalCobrado,
@@ -80,7 +84,7 @@ export default function ArregloTotalsFooter({
               )}
               {hasDescuento && (
                 <span style={{ color: COLOR.SEMANTIC.SUCCESS, fontWeight: 700 }}>
-                  Descuento: -{formatArs(descuento, { maxDecimals: 0, minDecimals: 0 })}
+                  Descuento{descuentoPorcentaje != null ? ` (${descuentoPorcentaje}%)` : ""}: -{formatArs(descuento, { maxDecimals: 0, minDecimals: 0 })}
                 </span>
               )}
               {hasIva && (
@@ -112,6 +116,7 @@ export default function ArregloTotalsFooter({
               ) : null}
             </div>
           ) : null}
+          {descuentoGeneralSlot}
         </div>
       </div>
     </div>

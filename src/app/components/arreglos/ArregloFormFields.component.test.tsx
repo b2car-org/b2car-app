@@ -316,7 +316,7 @@ describe("ArregloFormFields selector de estado", () => {
 
       // Debe mostrar subtotal $10.000, descuento -$2.000 y total calculado $8.000 (tanto en la línea como en el total del modal)
       expect(screen.getByText(/Subtotal:\s*\$10\.000/)).toBeInTheDocument();
-      expect(screen.getByText(/Descuento:\s*-\$2\.000/)).toBeInTheDocument();
+      expect(screen.getByText(/Descuento(?:\s*\(20%\))?:\s*-\$2\.000/)).toBeInTheDocument();
       expect(screen.getAllByText("$8.000").length).toBeGreaterThanOrEqual(2);
 
       // Debe notificar al snapshot con el total con descuento
@@ -371,7 +371,7 @@ describe("ArregloFormFields selector de estado", () => {
       // IVA: $9.450 (21% sobre $45.000)
       // Total: $54.450
       expect(screen.getByText(/Subtotal:\s*\$50\.000/)).toBeInTheDocument();
-      expect(screen.getByText(/Descuento:\s*-\$5\.000/)).toBeInTheDocument();
+      expect(screen.getByText(/Descuento(?:\s*\(10%\))?:\s*-\$5\.000/)).toBeInTheDocument();
       expect(screen.getByText(/IVA:\s*\$9\.450/)).toBeInTheDocument();
       expect(screen.getByText("Total")).toBeInTheDocument();
       expect(screen.queryByText(/calculado/i)).not.toBeInTheDocument();

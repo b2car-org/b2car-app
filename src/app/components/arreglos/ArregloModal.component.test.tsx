@@ -221,7 +221,7 @@ describe("ArregloModal - toggle de IVA", () => {
 
     // El total del modal debe mostrar $8.000 (y desglose con Subtotal y Descuento)
     expect(screen.getByText(/Subtotal:\s*\$10\.000/)).toBeInTheDocument();
-    expect(screen.getByText(/Descuento:\s*-\$2\.000/)).toBeInTheDocument();
+    expect(screen.getByText(/Descuento(?:\s*\(20%\))?:\s*-\$2\.000/)).toBeInTheDocument();
     expect(screen.getAllByText("$8.000").length).toBeGreaterThanOrEqual(2);
 
     // Guardar (crear arreglo)

@@ -42,11 +42,21 @@ export function useServiciosDraft() {
     setItems((prev) => prev.filter((s) => s.id !== id));
   }, []);
 
+  const applyDiscounts = useCallback((discountsById: Record<string, number>) => {
+    setItems((prev) =>
+      prev.map((s) =>
+        s.id && discountsById[s.id] !== undefined
+          ? { ...s, descuento: discountsById[s.id] }
+          : s
+      )
+    );
+  }, []);
+
   const reset = useCallback(() => {
     setItems([]);
     seq.current = 0;
   }, []);
 
-  return { items, onAdd, onUpdate, onDelete, reset } as const;
+  return { items, onAdd, onUpdate, onDelete, applyDiscounts, reset } as const;
 }
 

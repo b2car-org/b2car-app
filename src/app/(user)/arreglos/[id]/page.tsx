@@ -13,7 +13,14 @@ import { useModalMessage } from "@/app/providers/ModalMessageProvider";
 import { useToast } from "@/app/providers/ToastProvider";
 import { logger } from "@/lib/logger";
 import { safeNumber } from "@/lib/numbers";
-import { calcLineTotal } from "@/lib/calcLineTotal";
+import { calcLineSubtotal, calcLineTotal } from "@/lib/calcLineTotal";
+import ArregloDescuentoGeneralControl from "@/app/components/arreglos/ArregloDescuentoGeneralControl";
+import {
+  detectarPorcentajeDescuentoUniforme,
+  type DescuentoGeneralLine,
+  type DistribuirDescuentoResult,
+} from "@/lib/arreglosDescuentoGeneral";
+import { IVA_RATE } from "@/lib/ivaRate";
 import { formatArregloNumero } from "@/lib/arreglos";
 import type {
   ArregloDetalleData,
@@ -458,6 +465,101 @@ export default function ArregloDetailsPage() {
   const subtotalRepuestos = calculateRepuestosSubtotal(repuestosItems);
   const totalCalculado = Number(arreglo.precio_final ?? 0);
 
+  const descuentoGeneralLines: DescuentoGeneralLine[] = [
+    ...detalles.map((d) => ({
+      id: d.id,
+      kind: "servicio" as const,
+      subtotal: calcLineSubtotal({
+        cantidad: safeNumber(d.cantidad),
+        horas_facturadas: d.horas_facturadas == null ? null : safeNumber(d.horas_facturadas),
+        precio_hora_facturada: safeNumber(d.precio_hora_facturada),
+      }),
+      descuentoActual: safeNumber(d.descuento),
+    })),
+    ...repuestosLineas.map((l) => ({
+      id: l.id,
+      kind: "repuesto" as const,
+      subtotal:
+        l.subtotal != null
+          ? safeNumber(l.subtotal)
+          : calcLineSubtotal({
+              cantidad: safeNumber(l.cantidad),
+              horas_facturadas: null,
+              precio_hora_facturada: safeNumber(l.monto_unitario),
+            }),
+      descuentoActual: safeNumber(l.descuento),
+    })),
+  ];
+
+  const descuentoUniformePct = detectarPorcentajeDescuentoUniforme(descuentoGeneralLines);
+
+  const handleApplyDescuentoGeneral = async (result: DistribuirDescuentoResult) => {
+    if (!data?.arreglo?.id || result.updates.length === 0) return;
+    const tallerId = data.arreglo.taller_id ?? null;
+
+    try {
+      for (const upd of result.updates) {
+        if (upd.kind === "servicio") {
+          const d = detalles.find((item) => item.id === upd.id);
+          if (!d) continue;
+          await updateDetalle(data.arreglo.id, d.id, {
+            descripcion: d.descripcion,
+            cantidad: safeNumber(d.cantidad),
+            precio_hora_facturada: safeNumber(d.precio_hora_facturada),
+            horas_facturadas: d.horas_facturadas == null ? null : safeNumber(d.horas_facturadas),
+            horas_trabajadas: d.horas_trabajadas == null ? null : safeNumber(d.horas_trabajadas),
+            categoria_arreglo_id: d.categoria_arreglo_id ?? null,
+            empleado_id: d.empleado_id ?? null,
+            descuento: upd.descuento,
+          });
+        } else {
+          if (!tallerId) continue;
+          const r = repuestosLineas.find((item) => item.id === upd.id);
+          if (!r) continue;
+          if ("tipo" in r && r.tipo === "nuevo" && r.nuevoProducto) {
+            await upsertRepuestoLinea(data.arreglo.id, {
+              tipo: "nuevo",
+              id: r.id,
+              taller_id: tallerId,
+              codigo: r.nuevoProducto.codigo,
+              nombre: r.nuevoProducto.nombre,
+              precio_compra: r.nuevoProducto.precioCompra,
+              precio_venta: r.nuevoProducto.precioVenta,
+              cantidad: safeNumber(r.cantidad),
+              descuento: upd.descuento,
+              categoria_arreglo_id: r.categoria_arreglo_id ?? null,
+              empleado_id: r.empleado_id ?? null,
+            });
+          } else {
+            await upsertRepuestoLinea(data.arreglo.id, {
+              taller_id: tallerId,
+              linea_id: r.id,
+              stock_id: r.stock_id,
+              cantidad: safeNumber(r.cantidad),
+              monto_unitario: safeNumber(r.monto_unitario),
+              descuento: upd.descuento,
+              categoria_arreglo_id: r.categoria_arreglo_id ?? null,
+              empleado_id: r.empleado_id ?? null,
+            });
+          }
+        }
+      }
+
+      success(
+        "Descuento general aplicado",
+        `Se actualizó el descuento en ${result.updates.length} ${result.updates.length === 1 ? "ítem" : "ítems"}.`
+      );
+      await reload();
+    } catch (err: unknown) {
+      logger.error("Error aplicando descuento general:", err);
+      error(
+        "Error",
+        err instanceof Error ? err.message : "No se pudo aplicar el descuento general"
+      );
+      await reload();
+    }
+  };
+
   const handleConfirmCustomEdit = async ({
     costo,
     metadata,
@@ -604,6 +706,19 @@ export default function ArregloDetailsPage() {
             total={totalCalculado}
             subtotal={arreglo.subtotal}
             descuento={arreglo.descuento}
+            descuentoPorcentaje={descuentoUniformePct}
+            descuentoGeneralSlot={
+              canEditPrices && !fiscalReadOnly && !isCustomTipoSelected ? (
+                <ArregloDescuentoGeneralControl
+                  lines={descuentoGeneralLines}
+                  onApply={handleApplyDescuentoGeneral}
+                  disabled={providerLoading}
+                  preciosIncluyenIva={arreglo.precios_incluyen_iva ?? true}
+                  tasaIva={arreglo.tasa_iva ?? IVA_RATE}
+                  totalCobrado={arreglo.total_cobrado ?? 0}
+                />
+              ) : null
+            }
             preciosIncluyenIva={arreglo.precios_incluyen_iva ?? true}
             precioSinIva={arreglo.precio_sin_iva}
             totalCobrado={arreglo.total_cobrado}

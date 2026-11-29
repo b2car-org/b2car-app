@@ -285,7 +285,7 @@ const styles = {
   },
   linkPrimary: {
     border: "none",
-    background: "transparent",
+    backgroundColor: "transparent",
     color: COLOR.ACCENT.PRIMARY,
     fontSize: 13,
     fontWeight: 600,
@@ -294,7 +294,7 @@ const styles = {
   },
   linkMuted: {
     border: "none",
-    background: "transparent",
+    backgroundColor: "transparent",
     color: COLOR.TEXT.SECONDARY,
     fontSize: 13,
     fontWeight: 500,
@@ -326,7 +326,7 @@ const styles = {
   },
   modeBtn: {
     border: "none",
-    background: "transparent",
+    backgroundColor: "transparent",
     color: COLOR.TEXT.SECONDARY,
     fontWeight: 700,
     fontSize: 12,

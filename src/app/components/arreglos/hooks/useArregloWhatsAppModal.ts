@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useVehiculos } from "@/app/providers/VehiculosProvider";
 import { useToast } from "@/app/providers/ToastProvider";
+import { useStoredConfig } from "@/app/hooks/useStoredConfig";
 import {
   assembleClientePhone,
   buildArregloWhatsappMessage,
@@ -11,7 +12,7 @@ import {
 } from "@/lib/whatsapp";
 import type { ArregloDetalleData } from "@/app/api/arreglos/[id]/route";
 
-export interface WhatsAppContentConfig {
+export type WhatsAppContentConfig = {
   mostrarDetalleItems: boolean;
   mostrarPreciosItems: boolean;
   mostrarSubtotales: boolean;
@@ -20,7 +21,9 @@ export interface WhatsAppContentConfig {
   incluirKm: boolean;
   incluirObservaciones: boolean;
   preciosConIva: boolean;
-}
+};
+
+export const WHATSAPP_CONFIG_STORAGE_KEY = "b2car.arreglos.whatsappConfig";
 
 export const DEFAULT_WHATSAPP_CONFIG: WhatsAppContentConfig = {
   mostrarDetalleItems: true,
@@ -52,7 +55,10 @@ export function useArregloWhatsAppModal({
   const toast = useToast();
   const { fetchCliente } = useVehiculos();
 
-  const [config, setConfig] = useState<WhatsAppContentConfig>(DEFAULT_WHATSAPP_CONFIG);
+  const { config, updateConfig: updateStoredConfig } = useStoredConfig(
+    WHATSAPP_CONFIG_STORAGE_KEY,
+    DEFAULT_WHATSAPP_CONFIG
+  );
   const [mensaje, setMensaje] = useState("");
   const [isCustomized, setIsCustomized] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -117,12 +123,11 @@ export function useArregloWhatsAppModal({
     if (open) {
       setIsCustomized(false);
       setCopied(false);
-      setConfig(DEFAULT_WHATSAPP_CONFIG);
     }
   }, [open, data]);
 
   const updateConfig = (key: keyof WhatsAppContentConfig, value: boolean) => {
-    setConfig((prev) => ({ ...prev, [key]: value }));
+    updateStoredConfig({ [key]: value });
     if (isCustomized) {
       setIsCustomized(false);
     }
@@ -138,7 +143,7 @@ export function useArregloWhatsAppModal({
       setIsCustomized(false);
       setMensaje(generatedMessage);
     } else {
-      setConfig(DEFAULT_WHATSAPP_CONFIG);
+      updateStoredConfig(DEFAULT_WHATSAPP_CONFIG);
     }
   };
 

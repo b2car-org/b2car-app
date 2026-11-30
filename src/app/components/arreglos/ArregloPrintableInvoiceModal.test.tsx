@@ -85,6 +85,7 @@ describe("ArregloPrintableInvoiceModal", () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    window.localStorage.clear();
     mocks.html2canvas.mockResolvedValue({
       toDataURL: () => "data:image/jpeg;base64,mock",
       width: 800,
@@ -337,5 +338,62 @@ describe("ArregloPrintableInvoiceModal", () => {
 
     fireEvent.click(togglePrices);
     expect(toggleDiscounts).not.toBeDisabled();
+  });
+
+  it("guarda la configuración en localStorage y la restaura al reabrir", () => {
+    const { unmount } = render(
+      <ArregloPrintableInvoiceModal
+        open={true}
+        onClose={vi.fn()}
+        data={sampleData}
+        cliente={sampleCliente}
+      />
+    );
+
+    fireEvent.click(screen.getByTestId("toggle-show-prices"));
+    fireEvent.click(screen.getByTestId("toggle-show-observations"));
+
+    const saved = JSON.parse(
+      window.localStorage.getItem("b2car.arreglos.printableInvoiceConfig") ?? "{}"
+    );
+    expect(saved).toEqual({
+      showPrices: false,
+      showDiscounts: false,
+      showObservations: false,
+    });
+
+    unmount();
+
+    render(
+      <ArregloPrintableInvoiceModal
+        open={true}
+        onClose={vi.fn()}
+        data={sampleData}
+        cliente={sampleCliente}
+      />
+    );
+
+    const iframe = screen.getByTitle("Vista previa de comprobante") as HTMLIFrameElement;
+    const srcDoc = iframe.getAttribute("srcdoc") || "";
+    expect(srcDoc).not.toContain('<div class="bottom-totals">');
+    expect(srcDoc).not.toContain('class="observations-label"');
+  });
+
+  it("usa los defaults si localStorage tiene JSON inválido en printableInvoiceConfig", () => {
+    window.localStorage.setItem("b2car.arreglos.printableInvoiceConfig", "{invalid");
+
+    render(
+      <ArregloPrintableInvoiceModal
+        open={true}
+        onClose={vi.fn()}
+        data={sampleData}
+        cliente={sampleCliente}
+      />
+    );
+
+    const iframe = screen.getByTitle("Vista previa de comprobante") as HTMLIFrameElement;
+    const srcDoc = iframe.getAttribute("srcdoc") || "";
+    expect(srcDoc).toContain("Total Gral.");
+    expect(srcDoc).toContain("Nota de prueba para observaciones");
   });
 });

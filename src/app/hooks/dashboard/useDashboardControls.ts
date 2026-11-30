@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useDashboard } from "@/app/providers/DashboardProvider";
+import { useStoredConfig } from "@/app/hooks/useStoredConfig";
 import { type Granularity } from "@/lib/dashboard/aggregation";
 import { ACTIVE_CARDS, buildCardBuckets, type ActiveCard, type CardBuckets } from "@/lib/dashboard/cards";
 import {
@@ -25,54 +26,33 @@ import { buildPeriodOptions, periodKey, type PeriodOption } from "@/lib/dashboar
 import { MAX_PERIODO_DIAS } from "@/lib/dashboard/range";
 import { computePeriodoTotals, type PeriodoTotals } from "@/lib/dashboard/totals";
 import type { DashboardPeriodo } from "@/lib/dashboard/types";
-import { logger } from "@/lib/logger";
 import { COLOR } from "@/theme/theme";
 
 export { ACTIVE_CARDS, type ActiveCard } from "@/lib/dashboard/cards";
 
 const STORAGE_KEY = "b2car.dashboard.granularity";
 const GRANULARITY_VALUES: Granularity[] = ["day", "week", "month"];
+const DEFAULT_GRANULARITY: Record<ActiveCard, Granularity> = {
+    arreglos: "day",
+    facturacion: "day",
+    gastos: "day",
+    balance: "day",
+};
 
 function isGranularity(value: unknown): value is Granularity {
     return typeof value === "string" && GRANULARITY_VALUES.includes(value as Granularity);
 }
 
-function defaultGranularity(): Record<ActiveCard, Granularity> {
-    return { arreglos: "day", facturacion: "day", gastos: "day", balance: "day" };
-}
-
-function loadGranularity(): Record<ActiveCard, Granularity> {
-    const fallback = defaultGranularity();
-    if (typeof window === "undefined") return fallback;
-    try {
-        const raw = window.localStorage.getItem(STORAGE_KEY);
-        if (!raw) return fallback;
-        const parsed = JSON.parse(raw) as Partial<Record<ActiveCard, unknown>>;
-        return ACTIVE_CARDS.reduce<Record<ActiveCard, Granularity>>((acc, card) => {
-            const value = parsed?.[card];
-            acc[card] = isGranularity(value) ? value : fallback[card];
-            return acc;
-        }, { ...fallback });
-    } catch {
-        return fallback;
+function parseGranularity(raw: unknown): Record<ActiveCard, Granularity> {
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+        return DEFAULT_GRANULARITY;
     }
-}
-
-function loadComparison(): ComparisonState {
-    try {
-        const raw = window.localStorage.getItem(COMPARISON_STORAGE_KEY);
-        return raw ? parseComparisonState(JSON.parse(raw)) : DEFAULT_COMPARISON_STATE;
-    } catch {
-        return DEFAULT_COMPARISON_STATE;
-    }
-}
-
-function saveToStorage(key: string, value: unknown) {
-    try {
-        window.localStorage.setItem(key, JSON.stringify(value));
-    } catch (err) {
-        logger.warn("No se pudo guardar la preferencia del dashboard", err);
-    }
+    const parsed = raw as Partial<Record<ActiveCard, unknown>>;
+    return ACTIVE_CARDS.reduce<Record<ActiveCard, Granularity>>((acc, card) => {
+        const value = parsed[card];
+        acc[card] = isGranularity(value) ? value : DEFAULT_GRANULARITY[card];
+        return acc;
+    }, { ...DEFAULT_GRANULARITY });
 }
 
 /** Una fila de la tabla de comparación, ya resuelta contra el mes del header. */
@@ -110,8 +90,16 @@ export function useDashboardControls() {
     const { stats, loading, error, fetchStats, periodos, ensurePeriodo, reloadPeriodo } = useDashboard();
 
     const [period, setPeriod] = useState<PeriodOption>(() => buildPeriodOptions(1, new Date(), "UTC")[0]);
-    const [granularity, setGranularity] = useState<Record<ActiveCard, Granularity>>(defaultGranularity);
-    const [comparison, setComparison] = useState<ComparisonState>(DEFAULT_COMPARISON_STATE);
+    const { config: granularity, updateConfig: setGranularity } = useStoredConfig(
+        STORAGE_KEY,
+        DEFAULT_GRANULARITY,
+        parseGranularity,
+    );
+    const { config: comparison, updateConfig: setComparison } = useStoredConfig(
+        COMPARISON_STORAGE_KEY,
+        DEFAULT_COMPARISON_STATE,
+        parseComparisonState,
+    );
     const [hydrated, setHydrated] = useState(false);
 
     useEffect(() => {
@@ -120,21 +108,9 @@ export function useDashboardControls() {
     }, [fetchStats, hydrated, period.from, period.to]);
 
     useEffect(() => {
-        setGranularity(loadGranularity());
-        setComparison(loadComparison());
         setPeriod(buildPeriodOptions(1, new Date(), "local")[0]);
         setHydrated(true);
     }, []);
-
-    useEffect(() => {
-        if (!hydrated) return;
-        saveToStorage(STORAGE_KEY, granularity);
-    }, [hydrated, granularity]);
-
-    useEffect(() => {
-        if (!hydrated) return;
-        saveToStorage(COMPARISON_STORAGE_KEY, comparison);
-    }, [hydrated, comparison]);
 
     const handlePeriodChange = useCallback(
         (newPeriod: PeriodOption) => {

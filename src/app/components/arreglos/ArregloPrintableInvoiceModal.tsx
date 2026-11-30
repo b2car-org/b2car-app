@@ -22,7 +22,22 @@ import type { ArregloDetalleData } from "@/app/api/arreglos/[id]/route";
 import type { Cliente } from "@/model/types";
 import { vehiculoClient } from "@/clients/vehiculoClient";
 import { useToast } from "@/app/providers/ToastProvider";
+import { useStoredConfig } from "@/app/hooks/useStoredConfig";
 import { COLOR } from "@/theme/theme";
+
+export const PRINTABLE_INVOICE_CONFIG_STORAGE_KEY = "b2car.arreglos.printableInvoiceConfig";
+
+export type PrintableInvoiceConfig = {
+  showPrices: boolean;
+  showDiscounts: boolean;
+  showObservations: boolean;
+};
+
+const DEFAULT_PRINTABLE_INVOICE_CONFIG: PrintableInvoiceConfig = {
+  showPrices: true,
+  showDiscounts: false,
+  showObservations: true,
+};
 
 type Props = {
   open: boolean;
@@ -37,9 +52,11 @@ export default function ArregloPrintableInvoiceModal({
   data,
   cliente: initialCliente,
 }: Props) {
-  const [showPrices, setShowPrices] = useState(true);
-  const [showDiscounts, setShowDiscounts] = useState(false);
-  const [showObservations, setShowObservations] = useState(true);
+  const { config, updateConfig } = useStoredConfig(
+    PRINTABLE_INVOICE_CONFIG_STORAGE_KEY,
+    DEFAULT_PRINTABLE_INVOICE_CONFIG
+  );
+  const { showPrices, showDiscounts, showObservations } = config;
   const [isDownloading, setIsDownloading] = useState(false);
   const [cliente, setCliente] = useState<Cliente | null>(initialCliente ?? null);
 
@@ -208,7 +225,7 @@ export default function ArregloPrintableInvoiceModal({
               <span style={styles.toggleLabel}>Mostrar precios</span>
               <Toggle
                 checked={showPrices}
-                onChange={setShowPrices}
+                onChange={(checked) => updateConfig({ showPrices: checked })}
                 label="Mostrar precios"
                 data-testid="toggle-show-prices"
               />
@@ -230,7 +247,7 @@ export default function ArregloPrintableInvoiceModal({
               <span style={styles.toggleLabel}>Mostrar descuento</span>
               <Toggle
                 checked={showPrices && showDiscounts}
-                onChange={setShowDiscounts}
+                onChange={(checked) => updateConfig({ showDiscounts: checked })}
                 disabled={!showPrices}
                 label="Mostrar descuento"
                 data-testid="toggle-show-discounts"
@@ -245,7 +262,7 @@ export default function ArregloPrintableInvoiceModal({
                 <span style={styles.toggleLabel}>Mostrar observaciones</span>
                 <Toggle
                   checked={showObservations}
-                  onChange={setShowObservations}
+                  onChange={(checked) => updateConfig({ showObservations: checked })}
                   label="Mostrar observaciones"
                   data-testid="toggle-show-observations"
                 />

@@ -14,7 +14,8 @@ export const styles = {
     display: "flex",
     width: "100%",
     background: COLOR.BACKGROUND.SECONDARY,
-    height: 580,
+    alignItems: "stretch" as const,
+    minHeight: 580,
     maxHeight: "90vh",
     overflowY: "auto" as const,
     boxSizing: "border-box" as const,
@@ -294,7 +295,6 @@ export const styles = {
     boxShadow: "0 4px 12px rgba(0, 128, 162, 0.25)",
     transform: "translateY(-1px)",
   },
-  // Right Column: Live Phone Mockup or Wide Editor (Fixed Height)
   previewColumn: {
     background: COLOR.BACKGROUND.PRIMARY,
     padding: "18px 20px",
@@ -303,9 +303,9 @@ export const styles = {
     alignItems: "center",
     justifyContent: "flex-start",
     position: "relative" as const,
-    height: "100%",
-    maxHeight: "100%",
-    overflowY: "hidden" as const,
+    alignSelf: "stretch" as const,
+    flex: 1,
+    minHeight: "100%",
     boxSizing: "border-box" as const,
   },
   previewHeaderRow: {

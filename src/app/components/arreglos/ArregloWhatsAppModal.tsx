@@ -255,8 +255,8 @@ export default function ArregloWhatsAppModal({
       hideFooter
       modalStyle={styles.modalOverride}
     >
-      <div className="flex flex-col md:flex-row h-auto md:h-[580px]" style={styles.modalWrapper}>
-        <div className="w-full md:w-[380px] shrink-0 h-auto md:h-full" style={styles.settingsColumn}>
+      <div className="flex flex-col md:flex-row h-auto md:min-h-[580px] items-stretch" style={styles.modalWrapper}>
+        <div className="w-full md:w-[380px] shrink-0 h-auto self-stretch flex flex-col" style={styles.settingsColumn}>
           <div style={styles.headerRow}>
             <h2 style={styles.headerTitle}>Compartir</h2>
             <div style={styles.headerRightActions}>
@@ -351,7 +351,7 @@ export default function ArregloWhatsAppModal({
         </div>
 
         {/* Columna Derecha: Live Mockup de WhatsApp o Editor */}
-        <div className="w-full md:w-[400px] shrink-0 h-auto md:h-full" style={styles.previewColumn}>
+        <div className="w-full md:w-[400px] shrink-0 self-stretch flex flex-col" style={styles.previewColumn}>
           {/* Subtle background pattern */}
           <div
             className="absolute inset-0 pointer-events-none"

@@ -72,6 +72,7 @@ describe("ArregloWhatsAppModal", () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    window.localStorage.clear();
     mocks.fetchCliente.mockResolvedValue({
       id: "c1",
       nombre: "Carlos Gómez",
@@ -586,6 +587,68 @@ describe("ArregloWhatsAppModal", () => {
 
     expect(screen.getByText("✏️ Editado a mano")).toBeInTheDocument();
     expect(actionsGroup.style.marginLeft).toBe("auto");
+  });
+
+  it("guarda la configuración en localStorage y la restaura al reabrir", async () => {
+    const { unmount } = render(
+      <ArregloWhatsAppModal
+        open
+        onClose={vi.fn()}
+        data={sampleData}
+      />
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId("modal-cliente-nombre")).toHaveTextContent("Carlos Gómez");
+    });
+
+    fireEvent.click(screen.getByRole("checkbox", { name: "Precios unitarios" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "Total general" }));
+
+    const saved = JSON.parse(
+      window.localStorage.getItem("b2car.arreglos.whatsappConfig") ?? "{}"
+    );
+    expect(saved.mostrarPreciosItems).toBe(true);
+    expect(saved.mostrarTotal).toBe(false);
+
+    unmount();
+
+    render(
+      <ArregloWhatsAppModal
+        open
+        onClose={vi.fn()}
+        data={sampleData}
+      />
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId("modal-cliente-nombre")).toHaveTextContent("Carlos Gómez");
+    });
+
+    expect(screen.getByRole("checkbox", { name: "Precios unitarios" })).toHaveAttribute("aria-checked", "true");
+    expect(screen.getByRole("checkbox", { name: "Total general" })).toHaveAttribute("aria-checked", "false");
+    const textarea = screen.getByPlaceholderText("El mensaje de WhatsApp aparecerá aquí...") as HTMLTextAreaElement;
+    expect(textarea.value).toContain("• Pastillas de freno x2 - $16.000");
+    expect(textarea.value).not.toContain("*Total arreglo");
+  });
+
+  it("usa los defaults si localStorage tiene JSON inválido en whatsappConfig", async () => {
+    window.localStorage.setItem("b2car.arreglos.whatsappConfig", "{not-valid-json");
+
+    render(
+      <ArregloWhatsAppModal
+        open
+        onClose={vi.fn()}
+        data={sampleData}
+      />
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId("modal-cliente-nombre")).toHaveTextContent("Carlos Gómez");
+    });
+
+    expect(screen.getByRole("checkbox", { name: "Precios unitarios" })).toHaveAttribute("aria-checked", "false");
+    expect(screen.getByRole("checkbox", { name: "Total general" })).toHaveAttribute("aria-checked", "true");
   });
 });
 

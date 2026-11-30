@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useStoredConfig } from "@/app/hooks/useStoredConfig";
 import { parseComprobanteRecibidoInput, type ComprobanteInputResult } from "@/lib/comprobantesRecibidos/input";
 import {
   MAX_LINEAS_COMPROBANTE,
@@ -63,20 +64,9 @@ const EMPTY_RECEPTOR: ComprobanteRecibidoIdentidad = { razonSocial: null, cuit: 
 /** Última posición del switch "Cargar con factura" en este navegador (preferencia por usuario). */
 const PREFERENCIA_STORAGE_KEY = "b2car.operaciones.cargarConFactura";
 
-function leerPreferencia(): boolean {
-  try {
-    return window.localStorage.getItem(PREFERENCIA_STORAGE_KEY) === "1";
-  } catch {
-    return false;
-  }
-}
-
-function guardarPreferencia(value: boolean) {
-  try {
-    window.localStorage.setItem(PREFERENCIA_STORAGE_KEY, value ? "1" : "0");
-  } catch {
-    // Sin almacenamiento (modo privado, bloqueado): el switch arranca apagado la próxima vez.
-  }
+function parsePreferencia(raw: unknown): boolean {
+  // Acepta también el formato legado "1"/"0" guardado anteriormente.
+  return raw === true || raw === 1;
 }
 
 function emptyDraft(): FacturaCompraDraft {
@@ -200,7 +190,12 @@ export function useFacturaCompraDraft({
   tipo: TipoOperacion | null;
   proveedor: Proveedor | null;
 }) {
-  const [activa, setActiva] = useState(false);
+  const { config: storedActiva, updateConfig: saveActiva } = useStoredConfig(
+    PREFERENCIA_STORAGE_KEY,
+    false,
+    parsePreferencia
+  );
+  const activa = open ? storedActiva : false;
   const [draft, setDraft] = useState<FacturaCompraDraft>(emptyDraft);
   const [error, setError] = useState<string | null>(null);
   // Último proveedor copiado al emisor: cambiar de proveedor vuelve a precargar, pero
@@ -208,11 +203,7 @@ export function useFacturaCompraDraft({
   const proveedorPrecargadoRef = useRef<string | null>(null);
 
   useEffect(() => {
-    if (open) {
-      setActiva(leerPreferencia());
-      return;
-    }
-    setActiva(false);
+    if (open) return;
     setDraft(emptyDraft());
     setError(null);
     proveedorPrecargadoRef.current = null;
@@ -256,11 +247,13 @@ export function useFacturaCompraDraft({
     setError(null);
   }, []);
 
-  const toggle = useCallback((value: boolean) => {
-    setActiva(value);
-    setError(null);
-    guardarPreferencia(value);
-  }, []);
+  const toggle = useCallback(
+    (value: boolean) => {
+      setError(null);
+      saveActiva(value);
+    },
+    [saveActiva]
+  );
 
   return {
     activa,

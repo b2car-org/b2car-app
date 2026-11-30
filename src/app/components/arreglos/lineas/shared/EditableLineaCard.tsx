@@ -31,7 +31,7 @@ export default function EditableLineaCard({
   selectors,
   extra,
 }: Props) {
-  const { kind, mode, validation, interactionEnabled, submitting, onConfirm, onCancel } =
+  const { kind, mode, validation, interactionEnabled, submitting, onConfirm, onCancel, onDelete } =
     useInlineEditorContext();
 
   const qty = safeInt(draft.qty);
@@ -71,6 +71,7 @@ export default function EditableLineaCard({
       canCancel={cancelEnabled}
       onConfirm={onConfirm}
       onCancel={onCancel}
+      onDelete={onDelete}
       confirmTitle={confirmTitle}
       confirmAriaLabel={confirmAriaLabel}
       cancelAriaLabel={cancelAriaLabel}

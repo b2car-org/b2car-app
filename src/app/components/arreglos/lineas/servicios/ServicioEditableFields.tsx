@@ -86,7 +86,7 @@ export default function ServicioEditableFields({
 
         {/* Campo Precio Unitario */}
         <Can permission={Permission.ArreglosPreciosEdit}>
-          <div css={styles.numField("94px")}>
+          <div css={styles.numField("94px", 2)}>
             <span css={styles.prefixLabel}>$</span>
             <NumberInput
               id="job-unit-price-input"
@@ -103,7 +103,7 @@ export default function ServicioEditableFields({
             />
           </div>
 
-          <div css={styles.numField("112px")}>
+          <div css={styles.numField("112px", 2)}>
             <span css={styles.prefixLabel}>Desc</span>
             <DiscountInput
               subtotal={calcLineSubtotal({
@@ -176,10 +176,11 @@ const styles = {
       justifyContent: "flex-end",
     },
   }),
-  numField: (width: string) =>
+  numField: (width: string, mobileFlex = 1) =>
     css({
       position: "relative",
-      flex: 1,
+      flex: mobileFlex,
+      minWidth: 0,
       [`@media (min-width: ${BREAKPOINTS.md}px)`]: {
         flex: "none",
         width,

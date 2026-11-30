@@ -22,12 +22,30 @@ describe("DiscountInput", () => {
     expect((input as HTMLInputElement).value).toBe("2000");
   });
 
-  it("topea en 100 al cambiar a porcentaje si el valor es mayor a 100", () => {
+  it("calcula el porcentaje que representa el monto sobre el subtotal al pasar a porcentaje (ej: 1500 sobre 10000 => 15%", () => {
     const onDescuentoChange = vi.fn();
     render(
       <DiscountInput
         subtotal={10000}
-        descuento={2000}
+        descuento={1500}
+        onDescuentoChange={onDescuentoChange}
+        dataTestId="discount-input"
+      />
+    );
+
+    const percentBtn = screen.getByRole("button", { name: "%" });
+    fireEvent.click(percentBtn);
+
+    const percentInput = screen.getByLabelText("Descuento porcentaje");
+    expect((percentInput as HTMLInputElement).value).toBe("15");
+  });
+
+  it("topea en 100% al cambiar a porcentaje si el descuento supera el subtotal", () => {
+    const onDescuentoChange = vi.fn();
+    render(
+      <DiscountInput
+        subtotal={1000}
+        descuento={1500}
         onDescuentoChange={onDescuentoChange}
         dataTestId="discount-input"
       />
@@ -38,7 +56,36 @@ describe("DiscountInput", () => {
 
     const percentInput = screen.getByLabelText("Descuento porcentaje");
     expect((percentInput as HTMLInputElement).value).toBe("100");
-    expect(onDescuentoChange).toHaveBeenCalledWith(10000);
+    expect(onDescuentoChange).toHaveBeenCalledWith(1000);
+  });
+
+  it("mantiene el mismo porcentaje y recalcula el monto cuando cambia el subtotal", () => {
+    const onDescuentoChange = vi.fn();
+    const { rerender } = render(
+      <DiscountInput
+        subtotal={1000}
+        descuento={0}
+        onDescuentoChange={onDescuentoChange}
+      />
+    );
+
+    const percentBtn = screen.getByRole("button", { name: "%" });
+    fireEvent.click(percentBtn);
+
+    const percentInput = screen.getByLabelText("Descuento porcentaje");
+    fireEvent.change(percentInput, { target: { value: "20" } });
+    expect(onDescuentoChange).toHaveBeenCalledWith(200);
+
+    rerender(
+      <DiscountInput
+        subtotal={2000}
+        descuento={200}
+        onDescuentoChange={onDescuentoChange}
+      />
+    );
+
+    expect((percentInput as HTMLInputElement).value).toBe("20");
+    expect(onDescuentoChange).toHaveBeenCalledWith(400);
   });
 
   it("restringe el monto al subtotal", () => {

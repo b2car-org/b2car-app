@@ -16,7 +16,7 @@ export default function CategoriaChip({ categoriaArregloId, label }: Props) {
   if (!nombre) return null;
 
   return (
-    <span style={styles.chip}>
+    <span style={styles.chip} data-categoria-chip="">
       {nombre}
     </span>
   );

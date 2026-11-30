@@ -300,7 +300,7 @@ export default function RepuestoLineasEditableSection({
           }
           return (
             <div key={item.id}>
-              <RepuestoEditor item={item} {...editorProps} />
+              <RepuestoEditor item={item} onDelete={() => onDelete(item.id)} {...editorProps} />
             </div>
           );
         })}

@@ -1,10 +1,10 @@
 "use client";
 
 import React from "react";
+import { css } from "@emotion/react";
 import { useEmpleados, getEmpleadoColor } from "@/app/providers/EmpleadosProvider";
 import { getInitials } from "@/lib/initials";
-
-
+import { BREAKPOINTS } from "@/theme/theme";
 import { formatArs } from "@/lib/format";
 
 type Props = {
@@ -29,20 +29,27 @@ export default function EmpleadoChip({ empleadoId, showMontoHoras = false, rate 
       : nombre;
 
   return (
-    <span style={{
-      ...styles.chip,
-      backgroundColor: color.bg,
-      color: color.text,
-      borderColor: color.border,
-    }}>
-      <div style={{
-        ...styles.avatar,
-        backgroundColor: color.avatarBg,
-        color: color.avatarText,
-      }}>
+    <span
+      data-empleado-chip=""
+      title={displayText}
+      style={{
+        ...styles.chip,
+        backgroundColor: color.bg,
+        color: color.text,
+        borderColor: color.border,
+      }}
+    >
+      <div
+        data-empleado-avatar=""
+        style={{
+          ...styles.avatar,
+          backgroundColor: color.avatarBg,
+          color: color.avatarText,
+        }}
+      >
         {getInitials(nombre)}
       </div>
-      {displayText}
+      <span data-empleado-label="">{displayText}</span>
     </span>
   );
 }

@@ -14,6 +14,7 @@ export type InlineEditorContextValue = {
   validation: Validation;
   onConfirm: () => void | Promise<void>;
   onCancel: () => void;
+  onDelete?: () => void;
 };
 
 const InlineEditorContext = createContext<InlineEditorContextValue | null>(null);

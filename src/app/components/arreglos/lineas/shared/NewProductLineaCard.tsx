@@ -29,7 +29,7 @@ export default function NewProductLineaCard({
   onDraftChange,
   extra,
 }: Props) {
-  const { interactionEnabled, mode, submitting, onConfirm, onCancel, validation } =
+  const { interactionEnabled, mode, submitting, onConfirm, onCancel, onDelete, validation } =
     useInlineEditorContext();
 
   const qty = safeInt(draft.qty);
@@ -53,6 +53,7 @@ export default function NewProductLineaCard({
       canCancel={cancelEnabled}
       onConfirm={onConfirm}
       onCancel={onCancel}
+      onDelete={onDelete}
       confirmAriaLabel={mode === "add" ? "agregar repuesto" : "guardar repuesto"}
       confirmTitle={
         !validation.ok && validation.message

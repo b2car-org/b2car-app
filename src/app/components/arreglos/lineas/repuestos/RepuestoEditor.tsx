@@ -35,6 +35,7 @@ export type RepuestoEditorProps = {
   validation: { ok: boolean; message?: string };
   onConfirm: () => void | Promise<void>;
   onCancel: () => void;
+  onDelete?: () => void;
 };
 
 export default function RepuestoEditor({
@@ -52,6 +53,7 @@ export default function RepuestoEditor({
   validation,
   onConfirm,
   onCancel,
+  onDelete,
 }: RepuestoEditorProps) {
   const stockState = computeStockState(item, draft, items, inventario, deferred);
   const newProductConflict = stockState.isNewProduct
@@ -197,6 +199,7 @@ export default function RepuestoEditor({
       validation={validation}
       onConfirm={onConfirm}
       onCancel={onCancel}
+      onDelete={onDelete}
     >
       {card}
     </InlineEditorProvider>

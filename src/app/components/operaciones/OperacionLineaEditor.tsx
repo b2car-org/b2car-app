@@ -193,8 +193,7 @@ export default function OperacionLineaEditor({
     subtotal > 0 && descuento > 0
       ? Math.round((descuento / subtotal) * 10000) / 100
       : 0;
-  const formattedDiscountPct =
-    discountPct % 1 === 0 ? discountPct.toFixed(0) : discountPct.toFixed(1);
+  const formattedDiscountPct = String(discountPct);
 
   return (
     <div

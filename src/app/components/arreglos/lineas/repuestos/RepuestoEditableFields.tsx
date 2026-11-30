@@ -42,11 +42,12 @@ export default function RepuestoEditableFields({
 
       <div css={styles.numCol}>
         <div css={styles.numRow}>
-          <div css={styles.numField("64px")}>
+          <div css={styles.numField("64px", 1)}>
             <span css={styles.prefixLabel}>Cant</span>
             <NumberInput
               id="repuesto-quantity-input"
               aria-label="Cantidad"
+              title="Cantidad"
               minValue={1}
               allowDecimals={false}
               value={Number(cantidad) || 1}
@@ -58,11 +59,12 @@ export default function RepuestoEditableFields({
           </div>
 
           {showPurchaseUnit && (
-            <div css={styles.numField("92px")}>
-              <span css={styles.prefixLabel}>$ C</span>
+            <div css={styles.numField("110px", 2)}>
+              <span css={styles.prefixLabel}>Compra</span>
               <NumberInput
                 id="repuesto-purchase-price-input"
                 aria-label="Precio compra"
+                title="Precio unitario de compra"
                 minValue={0}
                 allowDecimals
                 step="0.01"
@@ -70,17 +72,18 @@ export default function RepuestoEditableFields({
                 onValueChange={(val) => onPrecioCompraChange?.(String(val))}
                 placeholder="0.00"
                 disabled={!canInteract}
-                style={styles.fieldNumberInput(canInteract)}
+                style={styles.fieldNumberInput(canInteract, 54)}
               />
             </div>
           )}
 
           <Can permission={Permission.ArreglosPreciosEdit}>
-            <div css={styles.numField("92px")}>
-              <span css={styles.prefixLabel}>$</span>
+            <div css={styles.numField(showPurchaseUnit ? "104px" : "92px", 2)}>
+              <span css={styles.prefixLabel}>{showPurchaseUnit ? "Venta" : "$"}</span>
               <NumberInput
                 id="repuesto-unit-price-input"
                 aria-label="Precio venta"
+                title="Precio unitario de venta"
                 minValue={0}
                 allowDecimals
                 step="0.01"
@@ -89,11 +92,11 @@ export default function RepuestoEditableFields({
                 onValueChange={(val) => onPrecioVentaChange(String(val))}
                 placeholder="0.00"
                 disabled={!canInteract}
-                style={styles.fieldNumberInput(canInteract)}
+                style={styles.fieldNumberInput(canInteract, showPurchaseUnit ? 46 : 30)}
               />
             </div>
 
-            <div css={styles.numField("112px")}>
+            <div css={styles.numField("112px", 2)}>
               <span css={styles.prefixLabel}>Desc</span>
               <DiscountInput
                 subtotal={(Number(cantidad) || 0) * (Number(precioVenta) || 0)}
@@ -146,17 +149,17 @@ const styles = {
     gap: 8,
     flexWrap: "wrap",
     justifyContent: "space-between",
-    [`@media (min-width: ${BREAKPOINTS.sm}px)`]: {
+    [`@media (min-width: ${BREAKPOINTS.md}px)`]: {
       flexWrap: "nowrap",
       justifyContent: "flex-end",
     },
   }),
-  numField: (width: string) =>
+  numField: (width: string, mobileFlex = 1) =>
     css({
       position: "relative",
-      flex: 1,
-      minWidth: 64,
-      [`@media (min-width: ${BREAKPOINTS.sm}px)`]: {
+      flex: mobileFlex,
+      minWidth: 0,
+      [`@media (min-width: ${BREAKPOINTS.md}px)`]: {
         flex: "none",
         width,
       },
@@ -171,10 +174,10 @@ const styles = {
     color: COLOR.TEXT.SECONDARY,
     pointerEvents: "none",
   }),
-  fieldNumberInput: (canInteract: boolean) => ({
+  fieldNumberInput: (canInteract: boolean, paddingLeft = 30) => ({
     width: "100%",
     height: 38,
-    paddingLeft: 30,
+    paddingLeft,
     paddingRight: 8,
     borderRadius: 8,
     border: `1px solid ${COLOR.BORDER.DEFAULT}`,

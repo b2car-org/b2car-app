@@ -32,31 +32,6 @@ export default function DiscountInput({
   const [mode, setMode] = useState<DiscountMode>("amount");
   const [percentVal, setPercentVal] = useState<number>(0);
 
-  useEffect(() => {
-    if (subtotal > 0 && descuento > 0) {
-      const pct = Math.round((descuento / subtotal) * 10000) / 100;
-      setPercentVal(pct);
-    } else if (descuento === 0 && subtotal > 0) {
-      setPercentVal(0);
-    }
-  }, [descuento, subtotal]);
-
-  const handleSelectMode = (newMode: DiscountMode) => {
-    if (disabled) return;
-    const targetMode = newMode === mode ? (mode === "amount" ? "percent" : "amount") : newMode;
-    if (targetMode === mode) return;
-    setMode(targetMode);
-    if (targetMode === "percent") {
-      handlePercentChange(descuento);
-    } else {
-      handleAmountChange(percentVal);
-    }
-  };
-
-  const handleToggleMode = () => {
-    handleSelectMode(mode === "amount" ? "percent" : "amount");
-  };
-
   const handlePercentChange = (pct: number) => {
     const porcentajeAjustado = Math.max(0, Math.min(100, pct));
     setPercentVal(porcentajeAjustado);
@@ -71,6 +46,25 @@ export default function DiscountInput({
     const maxVal = subtotal > 0 ? subtotal : Infinity;
     const montoAjustado = Math.max(0, Math.min(maxVal, amt));
     onDescuentoChange(montoAjustado);
+  };
+
+  useEffect(() => {
+    if (mode === "percent") {
+      handlePercentChange(percentVal);
+    }
+  }, [subtotal]);
+
+  const handleSelectMode = (newMode: DiscountMode) => {
+    if (disabled) return;
+    const targetMode = newMode === mode ? (mode === "amount" ? "percent" : "amount") : newMode;
+    if (targetMode === mode) return;
+    setMode(targetMode);
+    if (targetMode === "percent") {
+      const pct = subtotal > 0 ? Math.round((descuento / subtotal) * 10000) / 100 : 0;
+      handlePercentChange(pct);
+    } else {
+      handleAmountChange(descuento);
+    }
   };
 
   return (

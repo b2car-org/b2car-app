@@ -146,8 +146,7 @@ export default function LineaCardShell({
     finalSubtotal > 0 && discountAmount > 0
       ? Math.round((discountAmount / finalSubtotal) * 10000) / 100
       : 0;
-  const formattedDiscountPct =
-    discountPct % 1 === 0 ? discountPct.toFixed(0) : discountPct.toFixed(1);
+  const formattedDiscountPct = String(discountPct);
   const formattedSubtotal = formatArs(finalSubtotal, { maxDecimals: 2, minDecimals: 0 });
   const formattedDiscount = formatArs(discountAmount, { maxDecimals: 2, minDecimals: 0 });
 

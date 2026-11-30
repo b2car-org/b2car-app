@@ -39,6 +39,7 @@ TRUNCATE TABLE
   empresas,
   particulares,
   clientes,
+  control_operadores,
   tenant_members,
   tenants
 RESTART IDENTITY CASCADE;
@@ -101,6 +102,18 @@ INSERT INTO "public"."tenant_members" ("cliente_id","tenant_id","rol") VALUES
   ('7ff568f8-4d46-463b-969c-9e68157fa769','11111111-1111-1111-1111-111111111111','admin'),
   ('4cdb1c76-3673-4731-b955-cd405f6903ab','11111111-1111-1111-1111-111111111111','admin'),
   ('8dfa870f-6d1c-4261-851c-64a192c66ca6','11111111-1111-1111-1111-111111111111','admin');
+
+-- Operadores locales del portal b2car-control (SUPERADMIN)
+INSERT INTO "public"."control_operadores" ("id","email","nombre","rol","activo") VALUES
+  ('7ff568f8-4d46-463b-969c-9e68157fa769','local@user.ar','Usuario Local','SUPERADMIN',true),
+  ('4cdb1c76-3673-4731-b955-cd405f6903ab','nachoromero84@hotmail.com','Nacho Romero','SUPERADMIN',true),
+  ('8dfa870f-6d1c-4261-851c-64a192c66ca6','garzangb@gmail.com','Garzan GB','SUPERADMIN',true)
+ON CONFLICT ("id") DO UPDATE SET
+  "email" = EXCLUDED."email",
+  "nombre" = EXCLUDED."nombre",
+  "rol" = 'SUPERADMIN',
+  "activo" = true,
+  "updated_at" = now();
 
 -- Clientes base (20: 10 particulares + 10 empresas)
 INSERT INTO public.clientes (id, tipo_cliente, puntaje, fecha_creacion, tenant_id) VALUES

@@ -1,12 +1,12 @@
 "use client";
 
-import React from "react";
+import React, { useEffect, useRef } from "react";
 import { css } from "@emotion/react";
 import { ChevronDown, Trash2 } from "lucide-react";
 import Autocomplete, { type AutocompleteOption } from "@/app/components/ui/Autocomplete";
 import Dropdown from "@/app/components/ui/Dropdown";
 import IconButton from "@/app/components/ui/IconButton";
-import { COLOR } from "@/theme/theme";
+import { BREAKPOINTS, COLOR } from "@/theme/theme";
 import NumberInput from "@/app/components/ui/NumberInput";
 import DiscountInput from "@/app/components/ui/DiscountInput";
 import { formatArs } from "@/lib/format";
@@ -22,14 +22,17 @@ export type OperacionLineaDraft = {
   descuento?: number;
   total: number;
   ivaAlicuotaId?: number | null;
+  importeEditado?: boolean;
 };
+
+export const OPERACION_LINE_MOBILE = `(max-width: ${BREAKPOINTS.md - 1}px)`;
 
 export function getOperacionLineGridTemplate({
   showIva = false,
   showDescuento = true,
 }: { showIva?: boolean; showDescuento?: boolean } = {}) {
   return [
-    showIva ? "minmax(180px, 1fr)" : "minmax(200px, 1fr)",
+    showDescuento ? "minmax(200px, 1fr)" : "minmax(120px, 1fr)",
     "68px",
     "74px",
     ...(showIva ? ["90px"] : []),
@@ -67,6 +70,11 @@ type Props = {
   mobileExpanded?: boolean;
   onMobileActivate?: () => void;
   onMobileToggle?: () => void;
+  onCatalogo?: (query: string) => void;
+  canCrearProducto?: boolean;
+  restoredSearch?: string;
+  focusCantidad?: boolean;
+  mobileConfirmLabel?: string;
 };
 
 function round2(n: number) {
@@ -95,7 +103,27 @@ export default function OperacionLineaEditor({
   mobileExpanded = false,
   onMobileActivate,
   onMobileToggle,
+  onCatalogo,
+  canCrearProducto = false,
+  restoredSearch,
+  focusCantidad = false,
+  mobileConfirmLabel = "Confirmar",
 }: Props) {
+  const rowRef = useRef<HTMLDivElement>(null);
+  const focusResumen = useRef(false);
+  const resumenRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    if (focusCantidad) rowRef.current?.querySelector<HTMLInputElement>("[data-cantidad] input")?.focus();
+  }, [focusCantidad]);
+
+  useEffect(() => {
+    if (!mobileExpanded && focusResumen.current) {
+      focusResumen.current = false;
+      resumenRef.current?.focus();
+    }
+  }, [mobileExpanded]);
+
   const recomputeFromUnit = (next: OperacionLineaDraft) => {
     const cantidad = Number(next.cantidad) || 0;
     const unitario = Number(next.unitario) || 0;
@@ -136,6 +164,7 @@ export default function OperacionLineaEditor({
     const base: OperacionLineaDraft = {
       ...linea,
       stockId,
+      importeEditado: false,
       cantidadEntregar,
       ivaAlicuotaId: stockId ? getDefaultIvaAlicuotaIdForStockId?.(stockId) ?? 5 : null,
     };
@@ -170,11 +199,11 @@ export default function OperacionLineaEditor({
   };
 
   const onUnitarioChange = (unitario: number) => {
-    onChange(recomputeFromUnit({ ...linea, unitario }));
+    onChange(recomputeFromUnit({ ...linea, unitario, importeEditado: !isVenta }));
   };
 
   const onTotalChange = (total: number) => {
-    onChange(recomputeFromTotal({ ...linea, total }));
+    onChange(recomputeFromTotal({ ...linea, total, importeEditado: !isVenta }));
   };
 
   const cantidad = Number(linea.cantidad) || 0;
@@ -197,6 +226,7 @@ export default function OperacionLineaEditor({
 
   return (
     <div
+      ref={rowRef}
       css={[
         styles.lineRow,
         { gridTemplateColumns: getOperacionLineGridTemplate({ showIva: showIvaAlicuota, showDescuento: isVenta }) },
@@ -207,6 +237,7 @@ export default function OperacionLineaEditor({
       <div css={[styles.mobileHeader, !canRemove && styles.mobileHeaderWithoutRemove]} data-mobile-header="">
         {!mobileExpanded ? (
           <button
+            ref={resumenRef}
             type="button"
             css={[
               styles.mobileSummaryButton,
@@ -315,6 +346,13 @@ export default function OperacionLineaEditor({
           placeholder={loadingStocks ? "Cargando..." : "Buscar item..."}
           disabled={disabled || stockSelectionDisabled || loadingStocks}
           dataTestId={`operaciones-line-${index}-stock`}
+          aria-label="Producto"
+          action={onCatalogo ? {
+            label: canCrearProducto ? "Nuevo producto" : "Buscar en el catálogo",
+            secondaryLabel: canCrearProducto ? "Crear producto y stock del taller" : undefined,
+            onSelect: onCatalogo,
+          } : undefined}
+          restoredSearch={restoredSearch}
           style={styles.autocompleteCompact}
           inputStyle={styles.controlInput}
         />
@@ -322,6 +360,7 @@ export default function OperacionLineaEditor({
 
       <div
         data-mobile-field=""
+        data-cantidad=""
         {...(showIvaAlicuota ? { "data-mobile-field-third": "" } : {})}
         onFocusCapture={onMobileActivate}
       >
@@ -450,11 +489,14 @@ export default function OperacionLineaEditor({
           <button
             type="button"
             css={[styles.mobileActionButton, styles.mobileConfirmButton]}
-            onClick={onMobileConfirm}
+            onClick={() => {
+              if (mobileConfirmLabel === "Listo") focusResumen.current = true;
+              onMobileConfirm?.();
+            }}
             disabled={!linea.stockId || disabled}
             data-testid={`operaciones-line-${index}-confirm`}
           >
-            Confirmar
+            {mobileConfirmLabel}
           </button>
         </div>
       ) : null}
@@ -495,7 +537,7 @@ const styles = {
     display: "grid",
     gap: 10,
     alignItems: "center",
-    [`@media (max-width: 720px)`]: {
+    [`@media ${OPERACION_LINE_MOBILE}`]: {
       display: "flex",
       flexDirection: "column",
       alignItems: "stretch",
@@ -516,14 +558,14 @@ const styles = {
         visibility: "hidden",
       },
     },
-    ["@media (max-width: 720px) and (prefers-reduced-motion: no-preference)"]: {
+    [`@media ${OPERACION_LINE_MOBILE} and (prefers-reduced-motion: no-preference)`]: {
       "& > [data-mobile-field]": {
         transition: "max-height 240ms ease, opacity 180ms ease, visibility 0s linear 240ms",
       },
     },
   }),
   lineRowExpanded: css({
-    ["@media (max-width: 720px)"]: {
+    [`@media ${OPERACION_LINE_MOBILE}`]: {
       display: "grid",
       gridTemplateColumns: "repeat(6, minmax(0, 1fr))",
       columnGap: 10,
@@ -543,7 +585,7 @@ const styles = {
       "& > [data-mobile-field-full], & > [data-mobile-field][data-mobile-field-full]": {
         gridColumn: "1 / -1",
       },
-      "& > [data-mobile-field] > span:first-child": {
+      "& > [data-mobile-field] > span:first-of-type": {
         display: "block",
         color: COLOR.TEXT.SECONDARY,
         fontSize: 12,
@@ -553,7 +595,7 @@ const styles = {
         textOverflow: "ellipsis",
       },
     },
-    ["@media (max-width: 720px) and (prefers-reduced-motion: no-preference)"]: {
+    [`@media ${OPERACION_LINE_MOBILE} and (prefers-reduced-motion: no-preference)`]: {
       "& > [data-mobile-field]": {
         transition: "max-height 240ms ease, opacity 180ms ease, visibility 0s linear 0s",
       },
@@ -561,7 +603,7 @@ const styles = {
   }),
   mobileHeader: css({
     display: "none",
-    ["@media (max-width: 720px)"]: {
+    [`@media ${OPERACION_LINE_MOBILE}`]: {
       display: "flex",
       order: -1,
       alignItems: "center",
@@ -573,13 +615,13 @@ const styles = {
     },
   }),
   mobileHeaderWithoutRemove: css({
-    ["@media (max-width: 720px)"]: {
+    [`@media ${OPERACION_LINE_MOBILE}`]: {
       paddingRight: 0,
     },
   }),
   mobileSummaryButton: css({
     display: "none",
-    ["@media (max-width: 720px)"]: {
+    [`@media ${OPERACION_LINE_MOBILE}`]: {
       display: "flex",
     },
     alignItems: "stretch",
@@ -599,7 +641,7 @@ const styles = {
   }),
   mobileExpandedHeader: css({
     display: "none",
-    ["@media (max-width: 720px)"]: {
+    [`@media ${OPERACION_LINE_MOBILE}`]: {
       display: "flex",
       alignItems: "center",
       justifyContent: "space-between",
@@ -736,13 +778,13 @@ const styles = {
   }),
   removeCell: css({
     display: "contents",
-    ["@media (max-width: 720px)"]: {
+    [`@media ${OPERACION_LINE_MOBILE}`]: {
       display: "none",
     },
   }),
   mobileActions: css({
     display: "none",
-    ["@media (max-width: 720px)"]: {
+    [`@media ${OPERACION_LINE_MOBILE}`]: {
       display: "flex",
       gridColumn: "1 / -1",
       justifyContent: "flex-end",

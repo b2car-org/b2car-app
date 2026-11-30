@@ -1,9 +1,9 @@
 "use client";
 
-import { useState, useRef, useEffect, type ReactNode } from "react";
+import { useState, useRef, useEffect, useId, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { COLOR } from "@/theme/theme";
-import { ChevronDown, X } from "lucide-react";
+import { ChevronDown, Plus, X } from "lucide-react";
 
 export interface AutocompleteOption {
   value: string;
@@ -29,6 +29,8 @@ export interface AutocompleteProps {
   hideClearButton?: boolean;
   onSearchChange?: (term: string) => void;
   onInputChange?: (text: string) => void;
+  action?: { label: string; secondaryLabel?: string; onSelect: (search: string) => void };
+  restoredSearch?: string;
   "aria-label"?: string;
   maxLength?: number;
 }
@@ -48,16 +50,20 @@ export default function Autocomplete({
   hideClearButton = false,
   onSearchChange,
   onInputChange,
+  action,
+  restoredSearch,
   "aria-label": ariaLabel,
   maxLength,
 }: AutocompleteProps) {
-  const [isOpen, setIsOpen] = useState(false);
-  const [searchTerm, setSearchTerm] = useState("");
+  const [isOpen, setIsOpen] = useState(restoredSearch !== undefined);
+  const [searchTerm, setSearchTerm] = useState(restoredSearch ?? "");
   const [highlightedIndex, setHighlightedIndex] = useState(-1);
   const [dropdownStyle, setDropdownStyle] = useState<React.CSSProperties | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const dropdownRef = useRef<HTMLDivElement>(null);
+  const listId = useId();
+  const showAction = Boolean(action) && !isLoading;
 
   // Filtrar opciones basadas en el término de búsqueda
   const filteredOptions = onSearchChange
@@ -69,8 +75,29 @@ export default function Autocomplete({
         return searchable.includes(term);
       });
 
+  const actionOption: (Omit<AutocompleteOption, "value"> & { value: null }) | null = showAction && action ? {
+    value: null,
+    label: action.label,
+    secondaryLabel: action.secondaryLabel,
+    icon: <Plus size={14} aria-hidden="true" />,
+  } : null;
+  const actionFirst = Boolean(actionOption) && !searchTerm.trim();
+  const menuOptions = actionOption
+    ? actionFirst ? [actionOption, ...filteredOptions] : [...filteredOptions, actionOption]
+    : filteredOptions;
+
   // Encontrar la opción seleccionada
   const selectedOption = options.find((opt) => opt.value === value);
+
+  useEffect(() => {
+    if (restoredSearch !== undefined && !disabled) inputRef.current?.focus();
+  }, [restoredSearch, disabled]);
+
+  useEffect(() => {
+    if (showAction && isOpen && highlightedIndex >= 0) {
+      document.getElementById(`${listId}-${highlightedIndex}`)?.scrollIntoView?.({ block: "nearest" });
+    }
+  }, [showAction, highlightedIndex, isOpen, listId]);
 
   const onSearchChangeRef = useRef(onSearchChange);
   useEffect(() => {
@@ -108,7 +135,7 @@ export default function Autocomplete({
       const spaceBelow = Math.max(0, viewportHeight - rect.bottom - 8);
       const spaceAbove = Math.max(0, rect.top - 8);
       const placeAbove = spaceBelow < 180 && spaceAbove > spaceBelow;
-      const maxHeight = Math.max(140, placeAbove ? spaceAbove : spaceBelow);
+      const maxHeight = Math.min(300, Math.max(140, placeAbove ? spaceAbove : spaceBelow));
 
       setDropdownStyle(
         placeAbove
@@ -161,17 +188,20 @@ export default function Autocomplete({
         e.preventDefault();
         setIsOpen(true);
         setHighlightedIndex((prev) =>
-          prev < filteredOptions.length - 1 ? prev + 1 : prev
+          prev < menuOptions.length - 1 ? prev + 1 : prev
         );
         break;
       case "ArrowUp":
         e.preventDefault();
         setHighlightedIndex((prev) => (prev > 0 ? prev - 1 : -1));
         break;
-      case "Enter":
+      case "Enter": {
         e.preventDefault();
-        if (highlightedIndex >= 0 && filteredOptions[highlightedIndex]) {
-          handleSelect(filteredOptions[highlightedIndex]);
+        const highlightedOption = menuOptions[highlightedIndex];
+        if (highlightedOption && highlightedOption.value !== null) {
+          handleSelect(highlightedOption);
+        } else if (highlightedOption && isOpen) {
+          handleAction();
         } else if (allowCustomValue && searchTerm.trim()) {
           // Si se permite valor personalizado, usar lo que escribió el usuario
           onChange(searchTerm.trim());
@@ -179,7 +209,12 @@ export default function Autocomplete({
           setHighlightedIndex(-1);
         }
         break;
+      }
       case "Escape":
+        if (showAction && isOpen) {
+          e.preventDefault();
+          e.stopPropagation();
+        }
         setIsOpen(false);
         if (!allowCustomValue) {
           setSearchTerm("");
@@ -203,6 +238,13 @@ export default function Autocomplete({
     setSearchTerm("");
     onSearchChange?.("");
     setHighlightedIndex(-1);
+  };
+
+  const handleAction = () => {
+    const query = searchTerm.trim();
+    setIsOpen(false);
+    setHighlightedIndex(-1);
+    action?.onSelect(query);
   };
 
   const handleClear = (e: React.MouseEvent) => {
@@ -248,6 +290,11 @@ export default function Autocomplete({
           ref={inputRef}
           type="text"
           aria-label={ariaLabel}
+          role={showAction ? "combobox" : undefined}
+          aria-expanded={showAction ? isOpen : undefined}
+          aria-autocomplete={showAction ? "list" : undefined}
+          aria-controls={showAction && isOpen ? listId : undefined}
+          aria-activedescendant={showAction && isOpen && highlightedIndex >= 0 ? `${listId}-${highlightedIndex}` : undefined}
           maxLength={maxLength}
           data-testid={dataTestId}
           style={{
@@ -294,46 +341,54 @@ export default function Autocomplete({
 
       {isOpen && !disabled
         ? createPortal(
-            <div ref={dropdownRef} style={{ ...styles.dropdown, ...(dropdownStyle ?? {}) }}>
+            <div
+              ref={dropdownRef}
+              id={showAction ? listId : undefined}
+              role={showAction ? "listbox" : undefined}
+              style={{ ...styles.dropdown, ...(dropdownStyle ?? {}) }}
+            >
               {isLoading ? (
                 <div style={styles.spinnerContainer} aria-label="Cargando opciones">
                   <div style={styles.spinner} />
                 </div>
-              ) : filteredOptions.length > 0 ? (
-                <div style={styles.optionsList}>
-                  {filteredOptions.map((option, index) => (
-                    <div
-                      key={option.value}
-                      style={{
-                        ...styles.option,
-                        ...(highlightedIndex === index && styles.optionHighlighted),
-                        ...(value === option.value && styles.optionSelected),
-                      }}
-                      onClick={() => handleSelect(option)}
-                      onMouseEnter={() => setHighlightedIndex(index)}
-                    >
-                      <div style={styles.optionContent}>
-                        <span style={styles.optionLabelRow}>
-                          {option.icon ? (
-                            <span style={styles.optionIcon}>{option.icon}</span>
-                          ) : null}
-                          <span style={{ ...styles.optionLabel, ...(optionLabelStyle ?? {}) }}>
-                            {option.labelNode ?? option.label}
-                          </span>
-                        </span>
-                        {option.secondaryLabel && (
-                          <span style={styles.optionSecondary}>
-                            {option.secondaryLabel}
-                          </span>
-                        )}
-                      </div>
-                    </div>
-                  ))}
-                </div>
               ) : (
-                <div style={styles.emptyState} aria-label="Sin resultados">
-                  {searchTerm.trim() ? "Sin resultados" : "No hay opciones"}
-                </div>
+                <>
+                  {!filteredOptions.length && !actionFirst && (
+                    <div style={styles.emptyState} aria-label="Sin resultados">
+                      {searchTerm.trim() ? "Sin resultados" : "No hay opciones"}
+                    </div>
+                  )}
+                  {menuOptions.map((option, index) => {
+                    const isAction = option.value === null;
+                    const selected = !isAction && value === option.value;
+                    return (
+                      <div
+                        key={isAction ? "action" : `option-${option.value}`}
+                        id={showAction ? `${listId}-${index}` : undefined}
+                        role={showAction ? "option" : undefined}
+                        aria-selected={showAction ? selected : undefined}
+                        style={{
+                          ...styles.option,
+                          ...(highlightedIndex === index && styles.optionHighlighted),
+                          ...(selected && styles.optionSelected),
+                        }}
+                        onClick={() => isAction ? handleAction() : handleSelect(option)}
+                        onMouseDown={isAction ? (event) => event.preventDefault() : undefined}
+                        onMouseEnter={() => setHighlightedIndex(index)}
+                      >
+                        <div style={styles.optionContent}>
+                          <span style={styles.optionLabelRow}>
+                            {option.icon && <span style={styles.optionIcon}>{option.icon}</span>}
+                            <span style={{ ...styles.optionLabel, ...(optionLabelStyle ?? {}) }}>
+                              {option.labelNode ?? option.label}
+                            </span>
+                          </span>
+                          {option.secondaryLabel && <span style={styles.optionSecondary}>{option.secondaryLabel}</span>}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </>
               )}
             </div>,
             document.body
@@ -396,10 +451,7 @@ const styles = {
     boxShadow: "0 4px 12px rgba(0, 0, 0, 0.1)",
     zIndex: 2000,
     maxHeight: 300,
-    overflow: "hidden",
-  },
-  optionsList: {
-    maxHeight: 300,
+    overflowX: "hidden",
     overflowY: "auto",
   },
   option: {

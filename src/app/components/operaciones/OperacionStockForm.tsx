@@ -1,15 +1,18 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import { css } from "@emotion/react";
 import { AlertCircle, Plus } from "lucide-react";
 import { COLOR } from "@/theme/theme";
 import Button from "@/app/components/ui/Button";
 import ObservacionesCollapsible from "@/app/components/ui/ObservacionesCollapsible";
 import PagoCondicionSection from "@/app/components/finanzas/PagoCondicionSection";
-import OperacionLineaEditor, { getOperacionLineGridTemplate } from "./OperacionLineaEditor";
+import { TenantContext } from "@/app/providers/TenantProvider";
+import { Permission } from "@/lib/permissions";
+import OperacionLineaEditor, { getOperacionLineGridTemplate, OPERACION_LINE_MOBILE } from "./OperacionLineaEditor";
 import { useOperacionForm } from "./OperacionFormContext";
 import OperacionFacturaPercepciones from "./OperacionFacturaPercepciones";
+import ProductoCompraPanel from "./ProductoCompraPanel";
 
 export default function OperacionStockForm() {
   const {
@@ -27,6 +30,7 @@ export default function OperacionStockForm() {
     isProveedorProductosLoading,
     isProveedorProductosEmpty,
     proveedorId,
+    tallerId,
     proveedores,
     clienteId,
     clientes,
@@ -48,15 +52,29 @@ export default function OperacionStockForm() {
     factura,
     puedeCargarComprobante,
     open,
+    altaProducto,
+    iniciarAltaProducto,
+    descartarAltaProducto,
+    hayCambioPendiente,
   } = useOperacionForm();
 
   const [activeLineaId, setActiveLineaId] = useState<string | null>(null);
   const [isMobileViewport, setIsMobileViewport] = useState(false);
+  const [focoFila, setFocoFila] = useState<{ lineaId: string; busqueda?: string } | null>(null);
+  const [avisoAlta, setAvisoAlta] = useState("");
   const suppressSingleLineaAutoExpandRef = useRef(false);
   const firstLineaId = lineas[0]?.id ?? "0";
+  const permisos = useContext(TenantContext);
+  const canCrearProducto = permisos?.hasPermission(Permission.ProductosEdit) ?? false;
+  const canUsarCatalogo = Boolean(
+    tipo === "COMPRA" && !isContextualStock && tallerId &&
+    permisos?.hasPermission(Permission.OperacionesEdit) &&
+    permisos.hasPermission(Permission.ProductosView) &&
+    (proveedorId ? permisos.hasPermission(Permission.ProveedoresEdit) : canCrearProducto),
+  );
 
   useEffect(() => {
-    const mediaQuery = window.matchMedia?.("(max-width: 720px)");
+    const mediaQuery = window.matchMedia?.(OPERACION_LINE_MOBILE);
     if (!mediaQuery) return;
 
     const updateViewport = () => setIsMobileViewport(mediaQuery.matches);
@@ -137,6 +155,7 @@ export default function OperacionStockForm() {
         <div style={styles.sectionHeaderRow}>
           <div style={styles.linesTitle}>Detalle de Productos</div>
         </div>
+        <div role="status" css={styles.visuallyHidden}>{avisoAlta}</div>
 
         {isProveedorProductosEmpty && (
           <div style={styles.emptySupplierNotice} data-testid="operacion-empty-proveedor-prods">
@@ -166,6 +185,35 @@ export default function OperacionStockForm() {
             {lineas.map((l, idx) => {
               const disabled = !isEnabled;
               const lineKey = l.id ?? String(idx);
+              const foco = focoFila?.lineaId === lineKey ? focoFila : null;
+
+              if (altaProducto?.lineaId === lineKey) {
+                return (
+                  <ProductoCompraPanel
+                    key={lineKey}
+                    lineaId={lineKey}
+                    busqueda={altaProducto.busqueda}
+                    proveedor={proveedorId ? selectedProveedor?.nombre ?? "Proveedor seleccionado" : null}
+                    canCrear={canCrearProducto}
+                    getRenglonDuplicado={(productoId) => {
+                      const renglon = lineas.findIndex((linea) =>
+                        linea.id !== lineKey && stockById.get(linea.stockId)?.productoId === productoId
+                      );
+                      return renglon < 0 ? null : renglon + 1;
+                    }}
+                    onCancel={() => {
+                      if (!hayCambioPendiente) setFocoFila({ lineaId: lineKey, busqueda: altaProducto.busqueda });
+                      descartarAltaProducto();
+                    }}
+                    onGuardado={(nombre) => {
+                      setFocoFila({ lineaId: lineKey });
+                      setAvisoAlta(`${nombre} se agregó a la compra.`);
+                      if (isMobileViewport) setActiveLineaId(lineKey);
+                    }}
+                  />
+                );
+              }
+
               return (
                 <OperacionLineaEditor
                   key={l.id || idx}
@@ -173,6 +221,7 @@ export default function OperacionStockForm() {
                   linea={l}
                   productCode={stockById.get(l.stockId)?.codigo}
                   mobileExpanded={activeLineaId === lineKey}
+                  mobileConfirmLabel={tipo === "COMPRA" && canUsarCatalogo ? "Listo" : undefined}
                   canMobileExpand={activeLineaId === null || activeLineaId === lineKey}
                   canMobileDelete={!isContextualStock}
                   onMobileActivate={() => {
@@ -186,6 +235,15 @@ export default function OperacionStockForm() {
                   stockSelectionDisabled={isContextualStock}
                   loadingStocks={isInventarioLoading || isProveedorProductosLoading}
                   stockOptions={stockOptionsByLinea[idx] ?? stockOptions}
+                  restoredSearch={foco?.busqueda}
+                  focusCantidad={Boolean(foco && foco.busqueda === undefined)}
+                  canCrearProducto={canCrearProducto}
+                  onCatalogo={canUsarCatalogo && !altaProducto && l.id ? (query) => {
+                    setAvisoAlta("");
+                    setFocoFila(null);
+                    if (isMobileViewport) setActiveLineaId(lineKey);
+                    iniciarAltaProducto(lineKey, query);
+                  } : undefined}
                   getDefaultUnitarioForStockId={getDefaultUnitarioForStockId}
                   getDefaultIvaAlicuotaIdForStockId={(stockId) => stockById.get(stockId)?.ivaAlicuotaId ?? null}
                   getStockActualForStockId={getStockActualForStockId}
@@ -232,10 +290,11 @@ export default function OperacionStockForm() {
                 const nuevaLineaId = addLinea();
                 if (isMobileViewport) setActiveLineaId(nuevaLineaId);
               }}
-              disabled={!isEnabled || (isMobileViewport && activeLineaId !== null)}
+              disabled={!isEnabled || Boolean(altaProducto) || (isMobileViewport && activeLineaId !== null)}
               dataTestId="operaciones-add-line"
               text="Agregar Producto"
               icon={<Plus size={16} />}
+              hideTextOnMobile={tipo !== "COMPRA"}
               outline
             />
           </div>
@@ -276,6 +335,14 @@ export default function OperacionStockForm() {
 }
 
 const styles = {
+  visuallyHidden: css({
+    position: "absolute",
+    width: 1,
+    height: 1,
+    overflow: "hidden",
+    clipPath: "inset(50%)",
+    whiteSpace: "nowrap",
+  }),
   container: css({
     display: "flex",
     flexDirection: "column",
@@ -338,7 +405,7 @@ const styles = {
     letterSpacing: "0.05em",
     textTransform: "uppercase",
     width: "100%",
-    [`@media (max-width: 720px)`]: {
+    [`@media ${OPERACION_LINE_MOBILE}`]: {
       display: "none",
     },
   }),
@@ -348,14 +415,14 @@ const styles = {
     gap: 8,
     padding: "10px 12px",
     width: "100%",
-    ["@media (max-width: 720px)"]: {
+    [`@media ${OPERACION_LINE_MOBILE}`]: {
       gap: 0,
       padding: "0 12px",
     },
   }),
   addRowContainer: css({
     marginTop: 10,
-    "@media (max-width: 720px)": {
+    [`@media ${OPERACION_LINE_MOBILE}`]: {
       display: "flex",
       justifyContent: "center",
       "& > button": {

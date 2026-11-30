@@ -1,18 +1,26 @@
 "use client";
 
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import React, { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useOperaciones } from "@/app/providers/OperacionesProvider";
 import { useToast } from "@/app/providers/ToastProvider";
 import { useCuentasFinancieras } from "@/app/providers/CuentasFinancierasProvider";
 import { useInventario } from "@/app/providers/InventarioProvider";
+import { TenantContext } from "@/app/providers/TenantProvider";
 import { finanzasClient } from "@/clients/finanzasClient";
 import { isValidDate, toDateInputFormat, toISODateLocal, toISODateTimeWithLocalCurrentTime } from "@/lib/fechas";
 import { generateUuidV4 } from "@/lib/uuid";
 import { logger } from "@/lib/logger";
+import { Permission } from "@/lib/permissions";
 import type { EstadoPagoOperacion, Proveedor, Cliente, TipoOperacion } from "@/model/types";
 import { proveedoresClient } from "@/clients/proveedores/proveedoresClient";
 import { clientesClient } from "@/clients/clientes/clientesClient";
 import { productosClient } from "@/clients/productosClient";
+import { productoCompraClient } from "@/clients/productoCompraClient";
+import type {
+  ProductoCompraPreparado,
+  ProductoCompraResponse,
+  SeleccionProductoCompra,
+} from "@/app/api/operaciones/producto-compra/contracts";
 import { CATEGORIAS_GASTO, type ActualizarGastoFinancieroInput, type GastoFinanciero } from "@/model/finanzas";
 import { comprobantesRecibidosClient } from "@/clients/comprobantesRecibidosClient";
 import {
@@ -74,6 +82,15 @@ type StockItemWithActual = ProductoLite & {
   productoId: string;
 };
 
+type AltaProducto = {
+  lineaId: string;
+  busqueda: string;
+  tallerId: string;
+  proveedorId: string;
+};
+
+type ProductoProveedorInfo = { codigoProveedor?: string | null; costoReferencia?: number };
+
 type OperacionFormContextValue = {
   open: boolean;
   onClose: () => void;
@@ -127,6 +144,11 @@ type OperacionFormContextValue = {
   setLineaAt: (index: number, linea: OperacionLineaDraft) => void;
   stockOptions: AutocompleteOption[];
   stockById: Map<string, StockItemWithActual>;
+  altaProducto: AltaProducto | null;
+  iniciarAltaProducto: (lineaId: string, busqueda: string) => void;
+  descartarAltaProducto: () => void;
+  hayCambioPendiente: boolean;
+  guardarProductoCompra: (input: SeleccionProductoCompra) => Promise<ProductoCompraResponse<ProductoCompraPreparado>>;
   isInventarioLoading: boolean;
   getDefaultUnitarioForStockId: (stockId: string) => number | null;
   getStockActualForStockId: (stockId: string) => number | undefined;
@@ -233,6 +255,10 @@ export function OperacionFormProvider({
   const [cuentaDraft, setCuentaDraft] = useState<CuentaFinancieraDraft>(() => ({ ...EMPTY_CUENTA_FINANCIERA_DRAFT }));
   const [fecha, setFecha] = useState<string>(() => (gasto?.fecha ? toDateInputFormat(gasto.fecha) : toISODateLocal(new Date())));
   const [lineas, setLineas] = useState<OperacionLineaDraft[]>([createEmptyLinea(contextualStock?.stockId)]);
+  const lineasActualesRef = useRef(lineas);
+  useLayoutEffect(() => {
+    lineasActualesRef.current = lineas;
+  }, [lineas]);
 
   const [categoriaGasto, setCategoriaGasto] = useState<string>(gasto?.categoria ?? "ALQUILER");
   const [montoGasto, setMontoGasto] = useState<string>(gasto ? String(gasto.importe) : "");
@@ -270,9 +296,71 @@ export function OperacionFormProvider({
   const [montoInicial, setMontoInicial] = useState<string>("");
   const [moverStock, setMoverStock] = useState<boolean>(true);
 
-  const [proveedorId, setProveedorId] = useState<string>(
+  const [proveedorId, setProveedorIdState] = useState<string>(
     initialProveedorId ?? ""
   );
+  const puedeVincularProveedor = useContext(TenantContext)?.hasPermission(Permission.ProveedoresEdit) ?? false;
+  const [altaProducto, setAltaProducto] = useState<AltaProducto | null>(null);
+  const [cambioConAltaPendiente, setCambioConAltaPendiente] = useState<(() => void) | null>(null);
+  const altaRef = useRef<AltaProducto | null>(null);
+  const guardandoAltaRef = useRef<AltaProducto | null>(null);
+  const [productosPreparados, setProductosPreparados] =
+    useState<Array<{ tallerId: string; proveedorId: string; producto: ProductoCompraPreparado }>>([]);
+
+  const cancelarAltaProducto = useCallback(() => {
+    altaRef.current = null;
+    setAltaProducto(null);
+    setCambioConAltaPendiente(null);
+  }, []);
+
+  const cambiarContexto = useCallback((change: () => void) => {
+    if (altaRef.current) {
+      if (guardandoAltaRef.current === altaRef.current) return;
+      setCambioConAltaPendiente(() => change);
+    } else {
+      change();
+    }
+  }, []);
+
+  const descartarAltaProducto = () => {
+    cancelarAltaProducto();
+    cambioConAltaPendiente?.();
+  };
+
+  const setProveedorId = useCallback((id: string) => {
+    if (id === proveedorId) return;
+
+    const alta = altaRef.current;
+    if (alta && !alta.proveedorId && id && puedeVincularProveedor) {
+      if (guardandoAltaRef.current === alta) return;
+
+      const altaConProveedor = { ...alta, proveedorId: id };
+      altaRef.current = altaConProveedor;
+      setAltaProducto(altaConProveedor);
+      setCambioConAltaPendiente(null);
+      setProveedorIdState(id);
+      return;
+    }
+
+    cambiarContexto(() => setProveedorIdState(id));
+  }, [cambiarContexto, proveedorId, puedeVincularProveedor]);
+
+  useLayoutEffect(() => {
+    if (!open) setProductosPreparados([]);
+    const actual = altaRef.current;
+    if (actual && (!open || tipo !== "COMPRA" || actual.tallerId !== tallerId || actual.proveedorId !== proveedorId)) {
+      cancelarAltaProducto();
+    }
+  }, [open, tipo, tallerId, proveedorId, cancelarAltaProducto]);
+
+  useLayoutEffect(() => () => {
+    altaRef.current = null;
+  }, []);
+
+  const cerrarOperacion = () => {
+    cancelarAltaProducto();
+    onClose();
+  };
   const [proveedores, setProveedores] = useState<Proveedor[]>([]);
   const [isProveedoresLoading, setIsProveedoresLoading] = useState<boolean>(false);
 
@@ -284,7 +372,7 @@ export function OperacionFormProvider({
 
   useEffect(() => {
     if (initialProveedorId !== undefined) {
-      setProveedorId(initialProveedorId ?? "");
+      setProveedorIdState(initialProveedorId ?? "");
     }
   }, [initialProveedorId]);
 
@@ -314,7 +402,7 @@ export function OperacionFormProvider({
     }
   }, [tipo]);
 
-  const { inventario, isLoading: isInventarioLoading } = useInventario(tallerId || undefined);
+  const { inventario, isLoading: isInventarioLoading, loadInventarioByTaller } = useInventario(tallerId || undefined);
   const didInitRef = useRef(false);
 
   const tipoConfigById = useMemo(
@@ -333,25 +421,26 @@ export function OperacionFormProvider({
 
   const setTipo = useCallback(
     (value: TipoOperacion) => {
-      if (!isTipoEnabled(value)) return;
-      setTipoState(value);
-      if (value !== "VENTA") {
+      if (!isTipoEnabled(value) || value === tipo) return;
+      cambiarContexto(() => {
+        setTipoState(value);
         setLineas((prev) =>
           prev.map((l) => {
+            if (value === "VENTA") return { ...l, importeEditado: false };
             const subtotal = Math.round(((Number(l.cantidad) || 0) * (Number(l.unitario) || 0)) * 100) / 100;
-            return { ...l, descuento: 0, subtotal, total: subtotal };
+            return { ...l, descuento: 0, subtotal, total: subtotal, importeEditado: false };
           }),
         );
-      }
+      });
     },
-    [isTipoEnabled],
+    [cambiarContexto, isTipoEnabled, tipo],
   );
 
   const setTallerId = useCallback(
     (id: string) => {
-      if (!contextualStock) setTallerIdState(id);
+      if (!contextualStock && id !== tallerId) cambiarContexto(() => setTallerIdState(id));
     },
-    [contextualStock],
+    [cambiarContexto, contextualStock, tallerId],
   );
 
   useEffect(() => {
@@ -388,7 +477,7 @@ export function OperacionFormProvider({
     setObservaciones("");
     setMontoInicial("");
     setMoverStock(true);
-    setProveedorId(initialProveedorId ?? "");
+    setProveedorIdState(initialProveedorId ?? "");
     setClienteId(initialClienteId ?? "");
   }, [open, talleres, initialTipo, initialCuentaId, gasto, contextualStock, cuentaFavorita, initialProveedorId, initialClienteId]);
 
@@ -417,9 +506,9 @@ export function OperacionFormProvider({
     setCuentaFinancieraId(cuentaFavorita.id);
   }, [open, gasto, initialCuentaId, cuentaFinancieraId, cuentaFavorita]);
 
-  const stockItems = useMemo<StockItemWithActual[]>(
+  const stockInventario = useMemo<StockItemWithActual[]>(
     () =>
-      (inventario ?? []).map((s) => ({
+      (inventario ?? []).filter((s) => !s.tallerId || s.tallerId === tallerId).map((s) => ({
         id: s.id,
         productoId: s.productoId ?? s.id,
         nombre: s.nombre,
@@ -432,19 +521,40 @@ export function OperacionFormProvider({
         stockReservado: s.stockReservado,
         stockPendiente: s.stockPendiente,
       })),
-    [inventario]
+    [inventario, tallerId]
   );
 
-  const [proveedorProductoIds, setProveedorProductoIds] = useState<Set<string> | null>(null);
+  const stockItems = useMemo(() => {
+    const stocks = new Map(stockInventario.map((item) => [item.id, item]));
+    for (const { tallerId: tallerPreparado, producto } of productosPreparados) {
+      if (tallerPreparado !== tallerId || stocks.has(producto.stockId)) continue;
+      stocks.set(producto.stockId, {
+        id: producto.stockId,
+        productoId: producto.productoId,
+        nombre: producto.nombre,
+        codigo: producto.codigo,
+        precio_unitario: producto.precioUnitario,
+        costo_unitario: producto.costoUnitario,
+        ivaAlicuotaId: producto.ivaAlicuotaId,
+        stockActual: producto.stockActual,
+        stockReservado: producto.stockReservado,
+        stockPendiente: producto.stockPendiente,
+        stockDisponible: producto.stockActual - producto.stockReservado,
+      });
+    }
+    return [...stocks.values()];
+  }, [stockInventario, productosPreparados, tallerId]);
+
   const [isProveedorProductosLoading, setIsProveedorProductosLoading] = useState(false);
-  const [proveedorCatalogoMap, setProveedorCatalogoMap] = useState<
-    Map<string, { codigoProveedor?: string | null; costoReferencia?: number }>
-  >(new Map());
+  const [catalogoProveedor, setCatalogoProveedor] = useState<{
+    id: string;
+    ids: Set<string>;
+    productos: Map<string, ProductoProveedorInfo>;
+  } | null>(null);
 
   useEffect(() => {
     if (!open || tipo !== "COMPRA" || !proveedorId) {
-      setProveedorProductoIds(null);
-      setProveedorCatalogoMap(new Map());
+      setCatalogoProveedor(null);
       setIsProveedorProductosLoading(false);
       return;
     }
@@ -464,7 +574,7 @@ export function OperacionFormProvider({
             ids.add(p.id);
           }
         }
-        const catMap = new Map<string, { codigoProveedor?: string | null; costoReferencia?: number }>();
+        const catMap = new Map<string, ProductoProveedorInfo>();
         if (provProdsRes?.data) {
           for (const pp of provProdsRes.data) {
             ids.add(pp.producto_id);
@@ -474,8 +584,7 @@ export function OperacionFormProvider({
             });
           }
         }
-        setProveedorProductoIds(ids);
-        setProveedorCatalogoMap(catMap);
+        setCatalogoProveedor({ id: proveedorId, ids, productos: catMap });
       })
       .catch((err) => {
         logger.error("Error cargando productos del proveedor", err);
@@ -491,6 +600,24 @@ export function OperacionFormProvider({
     };
   }, [open, tipo, proveedorId]);
 
+  const { proveedorProductoIds, proveedorCatalogoMap } = useMemo(() => {
+    const actual = catalogoProveedor?.id === proveedorId ? catalogoProveedor : null;
+    const ids = new Set(actual?.ids);
+    const productos = new Map(actual?.productos);
+    if (!proveedorId) return { proveedorProductoIds: null, proveedorCatalogoMap: productos };
+    for (const { proveedorId: proveedorPreparado, producto } of productosPreparados) {
+      if (proveedorPreparado !== proveedorId) continue;
+      ids.add(producto.productoId);
+      if (!productos.has(producto.productoId)) {
+        productos.set(producto.productoId, {
+          codigoProveedor: producto.codigoProveedor,
+          costoReferencia: producto.costoReferencia ?? 0,
+        });
+      }
+    }
+    return { proveedorProductoIds: actual || ids.size ? ids : null, proveedorCatalogoMap: productos };
+  }, [catalogoProveedor, proveedorId, productosPreparados]);
+
   const stockById = useMemo(() => new Map(stockItems.map((s) => [s.id, s])), [stockItems]);
 
   // Si se cambia de proveedor o se filtran productos, desasociar líneas que no correspondan
@@ -501,7 +628,7 @@ export function OperacionFormProvider({
         if (!l.stockId) return l;
         const item = stockById.get(l.stockId);
         if (!item || !proveedorProductoIds.has(item.productoId)) {
-          return { ...l, stockId: "", unitario: 0, total: 0 };
+          return { ...l, stockId: "", unitario: 0, total: 0, subtotal: 0, importeEditado: false };
         }
         return l;
       })
@@ -542,6 +669,7 @@ export function OperacionFormProvider({
     setLineas((prev) =>
       prev.map((linea) => {
         if (!linea.stockId) return linea;
+        if (tipo === "COMPRA" && linea.importeEditado) return linea;
         const item = stockItems.find((s) => s.id === linea.stockId);
         if (!item) return linea;
         let unitario = getDefaultUnitario(item, tipo);
@@ -632,6 +760,61 @@ export function OperacionFormProvider({
         : l
     )));
   }, [contextualStock]);
+
+  function iniciarAltaProducto(lineaId: string, busqueda: string) {
+    if (altaRef.current || tipo !== "COMPRA" || contextualStock || !tallerId) return;
+    const alta = { lineaId, busqueda, tallerId, proveedorId };
+    altaRef.current = alta;
+    setAltaProducto(alta);
+  }
+
+  async function guardarProductoCompra(input: SeleccionProductoCompra): Promise<ProductoCompraResponse<ProductoCompraPreparado>> {
+    const alta = altaRef.current;
+    if (!alta || guardandoAltaRef.current === alta) return { data: null, error: null };
+    guardandoAltaRef.current = alta;
+
+    try {
+      const { tallerId, proveedorId, lineaId } = alta;
+      const result = await productoCompraClient.preparar({ ...input, tallerId, proveedorId: proveedorId || null });
+      if (altaRef.current !== alta) return { data: null, error: null };
+      const producto = result.data;
+      if (!producto) return result;
+
+      const actuales = lineasActualesRef.current;
+      if (actuales.some((linea) => linea.id !== lineaId && linea.stockId === producto.stockId)) {
+        return { data: null, error: "Este producto ya está en otro renglón de la compra." };
+      }
+      if (!actuales.some((linea) => linea.id === lineaId)) return { data: null, error: null };
+
+      setProductosPreparados((prev) => [
+        ...prev.filter((preparado) => preparado.proveedorId !== proveedorId || preparado.producto.stockId !== producto.stockId),
+        { tallerId, proveedorId, producto },
+      ]);
+      setLineas((prev) => prev.map((linea) => {
+        if (linea.id !== lineaId) return linea;
+        const costoReferencia = producto.costoReferencia ?? 0;
+        const unitario = linea.importeEditado
+          ? linea.unitario
+          : costoReferencia > 0 ? costoReferencia : producto.costoUnitario;
+        const total = round2(linea.cantidad * unitario);
+        return {
+          ...linea,
+          stockId: producto.stockId,
+          unitario,
+          subtotal: total,
+          total,
+          ivaAlicuotaId: linea.ivaAlicuotaId ?? producto.ivaAlicuotaId,
+        };
+      }));
+      cancelarAltaProducto();
+      void loadInventarioByTaller(tallerId);
+      return result;
+    } catch {
+      return { data: null, error: "No se pudo preparar el producto. Volvé a intentar." };
+    } finally {
+      if (guardandoAltaRef.current === alta) guardandoAltaRef.current = null;
+    }
+  }
 
   const addLinea = useCallback(() => {
     if (contextualStock) return null;
@@ -749,6 +932,7 @@ export function OperacionFormProvider({
 
   const canSubmit = useMemo(() => {
     if (!open) return false;
+    if (altaProducto) return false;
     if (!tipo || !isTipoEnabled(tipo)) return false;
     if (!isValidDate(fecha)) return false;
 
@@ -796,6 +980,7 @@ export function OperacionFormProvider({
     return true;
   }, [
     open,
+    altaProducto,
     tipo,
     isTipoEnabled,
     fecha,
@@ -1051,7 +1236,7 @@ export function OperacionFormProvider({
 
   const value: OperacionFormContextValue = {
     open,
-    onClose,
+    onClose: cerrarOperacion,
     talleres,
     tipo,
     setTipo,
@@ -1094,6 +1279,11 @@ export function OperacionFormProvider({
     setLineaAt,
     stockOptions,
     stockById,
+    altaProducto,
+    iniciarAltaProducto,
+    descartarAltaProducto,
+    hayCambioPendiente: Boolean(cambioConAltaPendiente),
+    guardarProductoCompra,
     isInventarioLoading,
     getDefaultUnitarioForStockId,
     getStockActualForStockId,

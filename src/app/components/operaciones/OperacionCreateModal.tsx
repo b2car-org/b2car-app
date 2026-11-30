@@ -12,6 +12,7 @@ import type { FacturaCompraConVencimiento } from "@/lib/comprobantesRecibidos/ty
 import { formatArs } from "@/lib/format";
 import { Permission } from "@/lib/permissions";
 import { COLOR } from "@/theme/theme";
+import { operacionFormButtonStyles } from "./operacionFormButtonStyles";
 import { type OperacionModalProps, TIPOS_UI } from "./operacionModalTypes";
 import { type ComprobantePendiente, OperacionFormProvider, useOperacionForm } from "./OperacionFormContext";
 import OperacionHeaderFields from "./OperacionHeaderFields";
@@ -19,9 +20,10 @@ import OperacionFacturaFields from "./OperacionFacturaFields";
 import OperacionGastoForm from "./OperacionGastoForm";
 import OperacionStockForm from "./OperacionStockForm";
 
-function OperacionCreateModalContent({ onClose }: { onClose: () => void }) {
+function OperacionCreateModalContent() {
   const {
     open,
+    onClose,
     tipo,
     setTipo,
     isContextualStock,
@@ -33,6 +35,7 @@ function OperacionCreateModalContent({ onClose }: { onClose: () => void }) {
     puedeCargarComprobante,
     factura,
     lineas,
+    altaProducto,
   } = useOperacionForm();
 
   const title = isEditingGasto ? "Editar gasto" : "Nueva operación";
@@ -142,11 +145,20 @@ function OperacionCreateModalContent({ onClose }: { onClose: () => void }) {
 
         <div css={styles.modalFooter}>
           <div css={styles.footerRight}>
+            {altaProducto && (
+              <button
+                type="button"
+                css={styles.altaPendiente}
+                onClick={() => document.getElementById(`alta-producto-${altaProducto.lineaId}`)?.focus()}
+              >
+                Hay un alta pendiente
+              </button>
+            )}
             <button
               type="button"
               onClick={onClose}
               disabled={isSubmitting}
-              css={styles.btnCancel}
+              css={operacionFormButtonStyles.cancel}
               data-testid="modal-cancel"
             >
               Cancelar
@@ -154,7 +166,7 @@ function OperacionCreateModalContent({ onClose }: { onClose: () => void }) {
             <button
               type="submit"
               disabled={!canSubmit || isSubmitting}
-              css={styles.btnSubmit}
+              css={operacionFormButtonStyles.primary}
               data-testid="modal-submit"
             >
               {isSubmitting
@@ -187,7 +199,7 @@ export default function OperacionCreateModal(props: OperacionModalProps) {
         onComprobantePendiente={canCargarComprobante ? setPendiente : undefined}
         onFacturaConVencimiento={setFacturaConVencimiento}
       >
-        <OperacionCreateModalContent onClose={props.onClose} />
+        <OperacionCreateModalContent />
       </OperacionFormProvider>
       {pendiente ? (
         <ComprobanteRecibidoOperacionModal
@@ -321,50 +333,20 @@ const styles = {
     color: "#047857",
     fontWeight: 700,
   }),
+  altaPendiente: css({
+    minHeight: 38,
+    padding: "4px 8px",
+    border: 0,
+    background: "transparent",
+    color: COLOR.ACCENT.PRIMARY,
+    textDecoration: "underline",
+    font: "inherit",
+    cursor: "pointer",
+  }),
   footerRight: css({
     display: "flex",
     alignItems: "center",
     gap: 10,
     marginLeft: "auto",
-  }),
-  btnCancel: css({
-    padding: "10px 18px",
-    borderRadius: 8,
-    border: `1px solid ${COLOR.BORDER.SUBTLE}`,
-    backgroundColor: "#ffffff",
-    color: "#475569",
-    fontSize: 14,
-    fontWeight: 600,
-    cursor: "pointer",
-    transition: "all 0.15s ease",
-    "&:hover:not(:disabled)": {
-      backgroundColor: "#f8fafc",
-      borderColor: "#cbd5e1",
-    },
-    "&:disabled": {
-      opacity: 0.5,
-      cursor: "not-allowed",
-    },
-  }),
-  btnSubmit: css({
-    display: "inline-flex",
-    alignItems: "center",
-    gap: 6,
-    padding: "10px 22px",
-    borderRadius: 8,
-    border: "none",
-    backgroundColor: "#007991",
-    color: "#ffffff",
-    fontSize: 14,
-    fontWeight: 600,
-    cursor: "pointer",
-    transition: "all 0.15s ease",
-    "&:hover:not(:disabled)": {
-      backgroundColor: "#006477",
-    },
-    "&:disabled": {
-      opacity: 0.5,
-      cursor: "not-allowed",
-    },
   }),
 } as const;

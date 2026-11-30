@@ -22,6 +22,7 @@ type Props = {
   style?: React.CSSProperties;
   inputStyle?: React.CSSProperties;
   dataTestId?: string;
+  "aria-label"?: string;
 };
 
 export default function DropdownMultiSelect({
@@ -36,6 +37,7 @@ export default function DropdownMultiSelect({
   style,
   inputStyle,
   dataTestId,
+  "aria-label": ariaLabel,
 }: Props) {
   const [isOpen, setIsOpen] = useState(false);
   const [dropdownStyle, setDropdownStyle] = useState<React.CSSProperties | null>(null);
@@ -149,6 +151,7 @@ export default function DropdownMultiSelect({
           type="text"
           readOnly
           data-testid={dataTestId}
+          aria-label={ariaLabel}
           style={{
             ...styles.input,
             ...(inputStyle ?? {}),

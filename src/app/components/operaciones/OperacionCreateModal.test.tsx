@@ -1,14 +1,34 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderWithProviders as render, runPendingPromises } from "@/tests/testUtils";
 import { comprobantesRecibidosClient } from "@/clients/comprobantesRecibidosClient";
+import { productoCompraClient } from "@/clients/productoCompraClient";
+import type { ProductoCompraPreparado } from "@/app/api/operaciones/producto-compra/contracts";
 import OperacionCreateModal from "./OperacionCreateModal";
 import OperacionEditGastoModal from "./OperacionEditGastoModal";
 
 vi.mock("@/clients/comprobantesRecibidosClient", () => ({
   comprobantesRecibidosClient: { create: vi.fn(), listByOperacion: vi.fn(), crearTurnoVencimiento: vi.fn() },
 }));
+vi.mock("@/clients/productoCompraClient", () => ({
+  productoCompraClient: { buscar: vi.fn(), preparar: vi.fn() },
+}));
+
+const productoPreparado: ProductoCompraPreparado = {
+  stockId: "S-NUEVO",
+  productoId: "P-NUEVO",
+  nombre: "Filtro de aceite",
+  codigo: "FO-340",
+  codigoProveedor: null,
+  costoReferencia: 0,
+  costoUnitario: 0,
+  precioUnitario: 0,
+  ivaAlicuotaId: 5,
+  stockActual: 0,
+  stockReservado: 0,
+  stockPendiente: 0,
+};
 
 const mockInventario: unknown[] = [];
 const mockInventarioApi = {
@@ -93,6 +113,8 @@ vi.mock("@/app/components/ui/Autocomplete", () => ({
     dataTestId,
     disabled,
     placeholder,
+    action,
+    restoredSearch,
   }: {
     options?: { value: string; label: string; secondaryLabel?: unknown; searchText?: string }[];
     value: string;
@@ -100,15 +122,20 @@ vi.mock("@/app/components/ui/Autocomplete", () => ({
     dataTestId?: string;
     disabled?: boolean;
     placeholder?: string;
+    action?: { label: string; onSelect: (query: string) => void };
+    restoredSearch?: string;
   }) => (
-    <input
+    <><input
       data-testid={dataTestId}
       value={value}
       disabled={disabled}
       placeholder={placeholder}
       onChange={(e) => onChange(e.target.value)}
+      data-restored-search={restoredSearch}
       data-options={JSON.stringify((options ?? []).map((o) => ({ value: o.value, label: o.label, secondaryLabel: typeof o.secondaryLabel === "string" ? o.secondaryLabel : o.searchText })))}
     />
+    {action && <button type="button" disabled={disabled} onClick={() => action.onSelect("FO-340")}>{action.label}</button>}
+    </>
   ),
 }));
 
@@ -141,6 +168,8 @@ describe("OperacionCreateModal", () => {
     mockGetProductos.mockResolvedValue({ data: [], error: null });
     mockGetProveedorProductos.mockResolvedValue({ data: [], error: null });
     mockGetProveedores.mockResolvedValue({ data: [], error: null });
+    vi.mocked(productoCompraClient.buscar).mockResolvedValue({ data: [], error: null });
+    vi.mocked(productoCompraClient.preparar).mockReset().mockResolvedValue({ data: productoPreparado, error: null });
     mockGetClientes.mockResolvedValue({ data: [], error: null });
     mockCrearOperacion.mockResolvedValue({ id: "O-1" });
     mockCrearGasto.mockResolvedValue({
@@ -978,6 +1007,207 @@ describe("OperacionCreateModal", () => {
       expect(screen.getByTestId("operacion-empty-proveedor-prods")).toBeInTheDocument();
       expect(screen.getByText(/No hay productos de Proveedor Nuevo registrados en el inventario/i)).toBeInTheDocument();
     });
+  });
+
+  it("crea un producto sin proveedor y conserva los otros renglones de la compra", async () => {
+    const user = userEvent.setup();
+    mockInventarioApi.inventario = [{
+      id: "S1", productoId: "P1", nombre: "Aceite", codigo: "A-1",
+      precioUnitario: 5000, costoUnitario: 3000, stockActual: 5,
+    }];
+    vi.mocked(productoCompraClient.preparar).mockResolvedValue({
+      data: { ...productoPreparado, costoReferencia: null, costoUnitario: 6200 },
+      error: null,
+    });
+
+    render(<OperacionCreateModal open initialTipo="COMPRA" initialCuentaId="C1"
+      talleres={[{ id: "T1", nombre: "Taller Centro" }]} onClose={vi.fn()} />);
+    await runPendingPromises();
+    fireEvent.change(screen.getByTestId("operaciones-line-0-stock"), { target: { value: "S1" } });
+    await user.click(screen.getByTestId("operaciones-add-line"));
+    await user.click(within(screen.getByTestId("operaciones-line-1")).getByRole("button", { name: "Nuevo producto" }));
+    const panel = within(screen.getByRole("region", { name: "Nuevo producto" }));
+    const crear = panel.getByRole("button", { name: "Crear" });
+    expect(panel.getByRole("button", { name: "Cancelar" }).className).toBe(screen.getByTestId("modal-cancel").className);
+    expect(crear.className).toBe(screen.getByTestId("modal-submit").className);
+    expect(screen.queryByRole("textbox", { name: /Código de proveedor/ })).not.toBeInTheDocument();
+    await user.type(screen.getByRole("textbox", { name: "Nombre" }), productoPreparado.nombre);
+    await user.click(crear);
+
+    expect(productoCompraClient.preparar).toHaveBeenCalledWith(expect.objectContaining({
+      modo: "crear", tallerId: "T1", proveedorId: null, nombre: productoPreparado.nombre,
+    }));
+    expect(vi.mocked(productoCompraClient.preparar).mock.calls[0][0]).not.toHaveProperty("codigoProveedor");
+    expect(await screen.findByTestId("operaciones-line-1-stock")).toHaveValue(productoPreparado.stockId);
+    expect(screen.getByTestId("operaciones-line-1-unitario")).toHaveValue(6200);
+    expect(screen.getByTestId("operaciones-line-0-stock")).toHaveValue("S1");
+    await user.click(screen.getByTestId("modal-submit"));
+    expect(mockCrearOperacion).toHaveBeenCalledWith(expect.objectContaining({
+      tipo: "COMPRA", proveedor_id: null, lineas: [
+        expect.objectContaining({ stock_id: "S1" }),
+        expect.objectContaining({ stock_id: productoPreparado.stockId, monto_unitario: 6200 }),
+      ],
+    }));
+  });
+
+  it("muestra el código de proveedor al seleccionarlo durante el alta y conserva el borrador", async () => {
+    const user = userEvent.setup();
+    mockGetProveedores.mockResolvedValue({ data: [{ id: "PROV-1", nombre: "Distribuidora" }], error: null });
+
+    render(<OperacionCreateModal open initialTipo="COMPRA"
+      talleres={[{ id: "T1", nombre: "Taller Centro" }]} onClose={vi.fn()} />);
+    await runPendingPromises();
+    await user.click(screen.getByRole("button", { name: "Nuevo producto" }));
+
+    const panel = within(screen.getByRole("region", { name: "Nuevo producto" }));
+    await user.type(panel.getByRole("textbox", { name: "Nombre" }), productoPreparado.nombre);
+    expect(panel.queryByRole("textbox", { name: /Código de proveedor/ })).not.toBeInTheDocument();
+
+    const proveedor = screen.getByTestId("operaciones-create-proveedor");
+    fireEvent.change(proveedor, { target: { value: "PROV-1" } });
+    await runPendingPromises();
+
+    expect(proveedor).toHaveValue("PROV-1");
+    expect(panel.getByRole("textbox", { name: "Nombre" })).toHaveValue(productoPreparado.nombre);
+    expect(panel.getByRole("textbox", { name: "Código interno" })).toHaveValue(productoPreparado.codigo);
+    await user.type(panel.getByRole("textbox", { name: /Código de proveedor/ }), "REF-340");
+    await user.click(panel.getByRole("button", { name: "Crear" }));
+
+    expect(productoCompraClient.preparar).toHaveBeenCalledWith(expect.objectContaining({
+      modo: "crear", proveedorId: "PROV-1", nombre: productoPreparado.nombre,
+      codigo: productoPreparado.codigo, codigoProveedor: "REF-340",
+    }));
+    expect(await screen.findByTestId("operaciones-line-0-stock")).toHaveValue(productoPreparado.stockId);
+  });
+
+  it("crea dos productos en sus renglones y conserva la factura y el unitario editado", async () => {
+    const user = userEvent.setup();
+    mockInventarioApi.inventario = [{
+      id: "S1", productoId: "P1", nombre: "Aceite", codigo: "A-1",
+      precioUnitario: 5000, costoUnitario: 3000, stockActual: 5,
+    }];
+    mockGetProductos.mockResolvedValue({ data: [{ id: "P1" }], error: null });
+    mockGetProveedores.mockResolvedValue({ data: [{ id: "PROV-1", nombre: "Distribuidora" }], error: null });
+    const segundo = { ...productoPreparado, stockId: "S-SEGUNDO", productoId: "P-SEGUNDO", nombre: "Otro filtro", codigo: "FO-350" };
+    vi.mocked(productoCompraClient.preparar)
+      .mockResolvedValueOnce({ data: productoPreparado, error: null })
+      .mockResolvedValueOnce({ data: segundo, error: null });
+
+    render(<OperacionCreateModal open initialTipo="COMPRA" initialProveedorId="PROV-1"
+      talleres={[{ id: "T1", nombre: "Taller Centro" }]} onClose={vi.fn()} />);
+    await runPendingPromises();
+    await user.click(screen.getByTestId("operacion-cargar-con-factura-switch"));
+    fireEvent.change(screen.getByTestId("operacion-factura-numero"), { target: { value: "0001-00000001" } });
+    fireEvent.change(screen.getByTestId("operaciones-line-0-stock"), { target: { value: "S1" } });
+    fireEvent.change(screen.getByTestId("operaciones-line-0-unitario"), { target: { value: "4190" } });
+
+    for (const [linea, producto] of [productoPreparado, segundo].entries()) {
+      await user.click(screen.getByTestId("operaciones-add-line"));
+      await user.click(within(screen.getByTestId(`operaciones-line-${linea + 1}`)).getByRole("button", { name: "Nuevo producto" }));
+      await user.type(screen.getByRole("textbox", { name: "Nombre" }), producto.nombre);
+      fireEvent.change(screen.getByRole("textbox", { name: "Código interno" }), { target: { value: producto.codigo } });
+      if (linea === 0) {
+        const stock = within(screen.getByRole("group", { name: "Stock en Taller Centro" }));
+        fireEvent.change(screen.getByRole("spinbutton", { name: "Precio de compra" }), { target: { value: "6200" } });
+        fireEvent.change(screen.getByRole("spinbutton", { name: "Precio de venta" }), { target: { value: "8900" } });
+        await user.click(screen.getByRole("textbox", { name: "Categorías" }));
+        await user.click(screen.getByRole("checkbox", { name: "Filtros" }));
+        await user.keyboard("{Escape}");
+        fireEvent.change(stock.getByRole("spinbutton", { name: "Stock mínimo" }), { target: { value: "4" } });
+        fireEvent.change(stock.getByRole("spinbutton", { name: "Stock máximo" }), { target: { value: "3" } });
+        await user.click(screen.getByRole("button", { name: "Crear" }));
+        expect(screen.getByText(/El máximo debe ser igual o mayor/)).toBeVisible();
+        expect(productoCompraClient.preparar).not.toHaveBeenCalled();
+        fireEvent.change(stock.getByRole("spinbutton", { name: "Stock máximo" }), { target: { value: "20" } });
+      }
+      await user.click(screen.getByRole("button", { name: "Crear" }));
+
+      expect(await screen.findByTestId(`operaciones-line-${linea + 1}-stock`)).toHaveValue(producto.stockId);
+      expect(screen.getByTestId(`operaciones-line-${linea + 1}-cantidad`)).toHaveFocus();
+      expect(screen.getByTestId("operaciones-line-0-unitario")).toHaveValue(4190);
+      expect(screen.getByTestId("operacion-factura-numero")).toHaveValue("0001-00000001");
+    }
+    expect(productoCompraClient.preparar).toHaveBeenNthCalledWith(1, expect.objectContaining({
+      tallerId: "T1", costoUnitario: 6200, precioUnitario: 8900, categorias: ["Filtros"], stockMinimo: 4, stockMaximo: 20,
+    }));
+    expect(productoCompraClient.preparar).toHaveBeenLastCalledWith(expect.objectContaining({
+      modo: "crear", proveedorId: "PROV-1", tallerId: "T1", codigo: "FO-350", nombre: "Otro filtro",
+    }));
+  });
+
+  it("conserva la búsqueda al cancelar el alta y puede vincular un artículo del catálogo", async () => {
+    const user = userEvent.setup();
+    const existente = { id: "P-CATALOGO", nombre: "Filtro del catálogo", codigo: "FO-340" };
+    vi.mocked(productoCompraClient.buscar).mockResolvedValue({ data: [existente], error: null });
+    vi.mocked(productoCompraClient.preparar).mockResolvedValue({
+      data: { ...productoPreparado, productoId: existente.id, nombre: existente.nombre, costoReferencia: 7500 },
+      error: null,
+    });
+
+    render(<OperacionCreateModal open initialTipo="COMPRA" initialProveedorId="PROV-1"
+      talleres={[{ id: "T1", nombre: "Taller Centro" }]} onClose={vi.fn()} />);
+    await runPendingPromises();
+    await user.click(screen.getByRole("button", { name: "Nuevo producto" }));
+    const panel = screen.getByRole("region", { name: "Nuevo producto" });
+    expect(within(panel).queryByRole("button", { name: /Nuevo producto/ })).not.toBeInTheDocument();
+    expect(within(panel).getByRole("textbox", { name: "Código interno" })).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Hay un alta pendiente" }));
+    expect(panel).toHaveFocus();
+    expect(screen.getByRole("textbox", { name: "Código interno" })).toHaveValue("FO-340");
+    await user.click(within(panel).getByRole("button", { name: "Cancelar" }));
+    expect(screen.getByTestId("operaciones-line-0-stock")).toHaveAttribute("data-restored-search", "FO-340");
+    expect(productoCompraClient.preparar).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole("button", { name: "Nuevo producto" }));
+    await user.click(await screen.findByRole("button", { name: /Filtro del catálogo.*Usar producto/ }));
+    fireEvent.change(screen.getByRole("spinbutton", { name: "Stock mínimo" }), { target: { value: "2" } });
+    await user.click(screen.getByRole("button", { name: "Vincular y agregar" }));
+    expect(await screen.findByTestId("operaciones-line-0-stock")).toHaveValue("S-NUEVO");
+    expect(screen.getByTestId("operaciones-line-0-unitario")).toHaveValue(7500);
+    expect(productoCompraClient.preparar).toHaveBeenCalledWith(expect.objectContaining({
+      modo: "vincular", productoId: existente.id, proveedorId: "PROV-1", tallerId: "T1", stockMinimo: 2, stockMaximo: 0,
+    }));
+  });
+
+  it("mantiene el borrador y reusa el identificador del producto al reintentar", async () => {
+    const user = userEvent.setup();
+    vi.mocked(productoCompraClient.preparar)
+      .mockRejectedValueOnce(new Error("La respuesta se perdió"))
+      .mockResolvedValueOnce({ data: productoPreparado, error: null });
+
+    render(<OperacionCreateModal open initialTipo="COMPRA" initialProveedorId="PROV-1"
+      talleres={[{ id: "T1", nombre: "Taller Centro" }]} onClose={vi.fn()} />);
+    await runPendingPromises();
+    await user.click(screen.getByRole("button", { name: "Nuevo producto" }));
+    await user.type(screen.getByRole("textbox", { name: "Nombre" }), productoPreparado.nombre);
+    await user.click(screen.getByRole("button", { name: "Crear" }));
+    expect(await screen.findByText(/No se pudo preparar el producto/)).toBeVisible();
+    expect(screen.getByRole("textbox", { name: "Nombre" })).toHaveValue(productoPreparado.nombre);
+    expect(mockCrearOperacion).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole("button", { name: "Crear" }));
+    expect(await screen.findByTestId("operaciones-line-0-stock")).toHaveValue(productoPreparado.stockId);
+    const llamadas = vi.mocked(productoCompraClient.preparar).mock.calls;
+    expect(llamadas).toHaveLength(2);
+    expect(llamadas[1][0]).toEqual(llamadas[0][0]);
+  });
+
+  it("aplica el cambio de taller pendiente desde el botón Cancelar del alta", async () => {
+    const user = userEvent.setup();
+    render(<OperacionCreateModal open initialTipo="COMPRA" initialProveedorId="PROV-1"
+      talleres={[{ id: "T1", nombre: "Taller Centro" }, { id: "T2", nombre: "Taller Norte" }]} onClose={vi.fn()} />);
+    await runPendingPromises();
+    await user.click(screen.getByRole("button", { name: "Nuevo producto" }));
+    fireEvent.change(screen.getByTestId("operaciones-create-taller"), { target: { value: "T2" } });
+    expect(screen.getByTestId("operaciones-create-taller")).toHaveValue("T1");
+    expect(screen.queryByRole("button", { name: /Descartar alta/ })).not.toBeInTheDocument();
+    const panel = screen.getByRole("region", { name: "Nuevo producto" });
+    await user.click(within(panel).getByRole("button", { name: "Cancelar" }));
+    expect(screen.getByTestId("operaciones-create-taller")).toHaveValue("T2");
+    expect(panel).not.toBeInTheDocument();
+    expect(productoCompraClient.preparar).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "Nuevo producto" }));
+    expect(screen.getByRole("group", { name: "Stock en Taller Norte" })).toBeVisible();
   });
 
   it("al crear una venta permite seleccionar un cliente y envía cliente_id en el payload", async () => {

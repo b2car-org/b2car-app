@@ -1,8 +1,9 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import AppClientLayout from "./AppClientLayout";
 import { Permission } from "@/lib/permissions";
 import { telemetry } from "@/lib/telemetry";
+import { tenantClient } from "@/clients/tenantClient";
 
 const mockReplace = vi.fn();
 let mockPathname = "/arreglos";
@@ -16,6 +17,7 @@ vi.mock("next/navigation", () => ({
 
 vi.mock("@/clients/tenantClient", () => ({
   tenantClient: {
+    getTenant: vi.fn().mockResolvedValue({ data: { id: "ten-1", logo_path: null }, error: null }),
     getAll: vi.fn().mockResolvedValue({ data: [], error: null }),
   },
 }));
@@ -130,5 +132,38 @@ describe("AppClientLayout visual route guard", () => {
     );
     expect(screen.queryByTestId("protected-content")).toBeNull();
     expect(mockReplace).toHaveBeenCalledWith("/login");
+  });
+
+  it("muestra el logo del negocio en el sidenav en vez del nombre si existe, y vuelve al nombre si falla la carga", async () => {
+    mockPathname = "/arreglos";
+    vi.mocked(tenantClient.getTenant).mockResolvedValueOnce({
+      data: { id: "ten-1", logo_path: "ten-1/tenant/logo.png" },
+      error: null,
+    });
+    vi.mocked(tenantClient.getAll).mockResolvedValueOnce({
+      data: [
+        {
+          id: "tal-1",
+          nombre: "Sucursal Centro",
+          ubicacion: "Av. Mitre 500",
+        },
+      ],
+      error: null,
+    });
+
+    render(
+      <AppClientLayout initialPermissions={[Permission.ArreglosView]} tenantName="Arturo SRL">
+        <div>contenido</div>
+      </AppClientLayout>,
+    );
+
+    const img = await screen.findByRole("img", { name: "Arturo SRL" });
+    expect(img).toHaveAttribute("src", "/api/tenant/logo?v=ten-1%2Ftenant%2Flogo.png");
+    expect(screen.queryByText("Arturo SRL")).toBeNull();
+
+    fireEvent.error(img);
+    await waitFor(() => {
+      expect(screen.getByText("Arturo SRL")).toBeInTheDocument();
+    });
   });
 });

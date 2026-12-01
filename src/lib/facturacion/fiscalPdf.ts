@@ -6,6 +6,7 @@ import { buildHtmlDocument, createHtmlPage, type HtmlPage } from "@/lib/pdf/html
 import { drawCentered, drawRight, formatDate, sanitizeForFont, text, wrapText } from "@/lib/pdf/pdfText";
 import { drawRedSocialIcon } from "@/lib/pdf/redSocialIcons";
 import { REDES_SOCIALES, redSocialTexto } from "@/lib/redesSociales";
+import { fitLogoInBox, type TenantLogoMimeType } from "@/lib/tenantLogo";
 import { formatArs, formatNumberAr } from "../format";
 import { FacturacionValidationError } from "./arcaPayload";
 import { precioUnitarioMostrado } from "./lineaImporte";
@@ -61,6 +62,13 @@ export type FiscalPdfLine = {
   ivaAlicuota?: number;
 };
 
+export type FiscalPdfLogo = {
+  bytes: Uint8Array;
+  mimeType: TenantLogoMimeType;
+  width: number;
+  height: number;
+};
+
 export type FiscalPdfInvoice = {
   id: string;
   emisorSnapshot: FiscalRecord;
@@ -91,6 +99,8 @@ export type FiscalPdfInvoice = {
   comprobanteAsociado?: { tipoComprobante: number; clase: FacturaClase; puntoVenta: number; numero: number; fecha: string } | null;
   /** Datos opcionales elegidos al emitir (observaciones, patente); sólo se imprimen. */
   presentacion?: FacturaPresentacion | null;
+  /** Logo del taller resuelto en bytes; si existe, reemplaza al título del emisor. */
+  emitterLogo?: FiscalPdfLogo | null;
 };
 
 export type ArcaQrPayload = {
@@ -138,6 +148,7 @@ type Surface = Pick<PDFPage, "drawText" | "drawRectangle" | "drawLine" | "drawSv
  */
 type FiscalSurface = Surface & {
   drawQr(url: string, box: { x: number; y: number; size: number }): Promise<void>;
+  drawLogo(logo: FiscalPdfLogo, box: { x: number; y: number; width: number; height: number }): Promise<void>;
 };
 
 function number(value: unknown): number {
@@ -400,8 +411,8 @@ function fitText(value: string, font: PDFFont, size: number, maxWidth: number): 
   return `${fitted.trimEnd()}...`;
 }
 
-function drawFirstHeader(
-  page: Surface,
+async function drawFirstHeader(
+  page: FiscalSurface,
   invoice: FiscalPdfInvoice,
   fonts: Fonts,
   layout: FirstHeaderLayout,
@@ -412,12 +423,23 @@ function drawFirstHeader(
   page.drawRectangle({ x: MARGIN, y: topY, width: CONTENT_WIDTH, height: 210, color: WHITE, borderWidth: 0.8 });
   page.drawLine({ start: { x: 298, y: topY }, end: { x: 298, y: topY + 210 }, thickness: 0.8 });
 
-  const issuerName = text(emitter.nombreFantasia) || text(emitter.razonSocial);
-  const issuerNameLines = wrapText(issuerName, fonts.bold, 14, 210);
-  issuerNameLines.forEach((line, index) => {
-    drawCentered(page, line, 168, 772 - index * 15, fonts.bold, 14);
-  });
-  const issuerInfoY = Math.min(716, 772 - (issuerNameLines.length - 1) * 15 - 22);
+  let issuerInfoY = 716;
+  if (invoice.emitterLogo) {
+    const logoBox = fitLogoInBox(
+      invoice.emitterLogo.width,
+      invoice.emitterLogo.height,
+      { x: 54, y: 736, width: 206, height: 48 },
+      "left",
+    );
+    await page.drawLogo(invoice.emitterLogo, logoBox);
+  } else {
+    const issuerName = text(emitter.nombreFantasia) || text(emitter.razonSocial);
+    const issuerNameLines = wrapText(issuerName, fonts.bold, 14, 210);
+    issuerNameLines.forEach((line, index) => {
+      drawCentered(page, line, 168, 772 - index * 15, fonts.bold, 14);
+    });
+    issuerInfoY = Math.min(716, 772 - (issuerNameLines.length - 1) * 15 - 22);
+  }
   const razonSocialLines = drawLabeledWrappedValue(
     page, fonts, "Razón Social:", text(emitter.razonSocial), 54, issuerInfoY, 115, 171,
   );
@@ -519,9 +541,19 @@ function drawFirstHeader(
   }
 }
 
-function drawContinuationHeader(page: Surface, invoice: FiscalPdfInvoice, fonts: Fonts, pageNumber: number) {
+async function drawContinuationHeader(page: FiscalSurface, invoice: FiscalPdfInvoice, fonts: Fonts, pageNumber: number) {
   const emitter = invoice.emisorSnapshot;
-  page.drawText(text(emitter.nombreFantasia) || text(emitter.razonSocial), { x: MARGIN, y: 798, font: fonts.bold, size: 14 });
+  if (invoice.emitterLogo) {
+    const logoBox = fitLogoInBox(
+      invoice.emitterLogo.width,
+      invoice.emitterLogo.height,
+      { x: MARGIN, y: 782, width: 190, height: 30 },
+      "left",
+    );
+    await page.drawLogo(invoice.emitterLogo, logoBox);
+  } else {
+    page.drawText(text(emitter.nombreFantasia) || text(emitter.razonSocial), { x: MARGIN, y: 798, font: fonts.bold, size: 14 });
+  }
   const kind = isFceInvoice(invoice.tipoComprobante) ? "FCE MiPyME" : (invoice.documentoTipo ?? "FACTURA") === "FACTURA" ? "FACTURA"
     : invoice.documentoTipo === "NOTA_CREDITO" ? "NC" : "ND";
   const invoiceNumber = invoice.numeroComprobante === null
@@ -795,6 +827,12 @@ function pdfSurface(pdf: PDFDocument, page: PDFPage): FiscalSurface {
       const qr = await pdf.embedPng(Uint8Array.from(qrBytes));
       page.drawImage(qr, { x, y, width: size, height: size });
     },
+    async drawLogo(logo, box) {
+      const embedded = logo.mimeType === "image/png"
+        ? await pdf.embedPng(Uint8Array.from(logo.bytes))
+        : await pdf.embedJpg(Uint8Array.from(logo.bytes));
+      page.drawImage(embedded, box);
+    },
   };
 }
 
@@ -807,6 +845,10 @@ function htmlSurface(page: HtmlPage): FiscalSurface {
     async drawQr(url, { x, y, size }) {
       const svg = await QRCode.toString(url, { type: "svg", errorCorrectionLevel: "M", margin: 0 });
       page.drawImage(`data:image/svg+xml;base64,${Buffer.from(svg, "utf8").toString("base64")}`, { x, y, width: size, height: size });
+    },
+    async drawLogo(logo, box) {
+      const base64 = Buffer.from(logo.bytes).toString("base64");
+      page.drawImage(`data:${logo.mimeType};base64,${base64}`, box);
     },
   };
 }
@@ -832,9 +874,9 @@ async function composeFiscalInvoice(invoice: FiscalPdfInvoice, fonts: Fonts, ope
     const printablePage = pages[index];
     const page = openPage();
     if (printablePage.continuation) {
-      drawContinuationHeader(page, invoice, fonts, index + 1);
+      await drawContinuationHeader(page, invoice, fonts, index + 1);
     } else {
-      drawFirstHeader(page, invoice, fonts, headerLayout);
+      await drawFirstHeader(page, invoice, fonts, headerLayout);
     }
     const tableStart = printablePage.continuation ? CONTINUATION_TABLE_TOP : firstTableY;
     // Una hoja que sólo continúa el pie no repite el encabezado de la tabla.

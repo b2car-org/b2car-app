@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useContext, useEffect, useMemo, useRef, useState } from "react";
 import {
   DollarSign,
   Download,
@@ -21,9 +21,14 @@ import {
 import type { ArregloDetalleData } from "@/app/api/arreglos/[id]/route";
 import type { Cliente } from "@/model/types";
 import { vehiculoClient } from "@/clients/vehiculoClient";
+import { TenantContext } from "@/app/providers/TenantProvider";
 import { useToast } from "@/app/providers/ToastProvider";
 import { useStoredConfig } from "@/app/hooks/useStoredConfig";
+import { getTenantLogoUrl } from "@/lib/tenantLogo";
+import { fetchImageAsDataUrl } from "@/lib/tenantLogoClient";
 import { COLOR } from "@/theme/theme";
+
+const inlineLogoCache = new Map<string, string>();
 
 export const PRINTABLE_INVOICE_CONFIG_STORAGE_KEY = "b2car.arreglos.printableInvoiceConfig";
 
@@ -59,6 +64,7 @@ export default function ArregloPrintableInvoiceModal({
   const { showPrices, showDiscounts, showObservations } = config;
   const [isDownloading, setIsDownloading] = useState(false);
   const [cliente, setCliente] = useState<Cliente | null>(initialCliente ?? null);
+  const tenantContext = useContext(TenantContext);
 
   const { error, success } = useToast();
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
@@ -94,9 +100,39 @@ export default function ArregloPrintableInvoiceModal({
   }, [open, data?.arreglo?.vehiculo?.id, initialCliente]);
 
   const tenantName = useMemo(() => {
+    if (tenantContext?.tenantName) return tenantContext.tenantName;
     if (typeof window === "undefined") return undefined;
     return localStorage.getItem("tenant_name") || undefined;
-  }, []);
+  }, [tenantContext?.tenantName]);
+
+  const rawLogoUrl = useMemo(() => {
+    return tenantContext?.tenantLogoUrl ?? getTenantLogoUrl(tenantContext?.tenantLogoPath);
+  }, [tenantContext?.tenantLogoUrl, tenantContext?.tenantLogoPath]);
+
+  const [inlineLogo, setInlineLogo] = useState<{ sourceUrl: string; dataUrl: string } | null>(null);
+
+  const cachedLogoDataUrl = useMemo(() => {
+    if (!rawLogoUrl) return null;
+    if (inlineLogo?.sourceUrl === rawLogoUrl) return inlineLogo.dataUrl;
+    return inlineLogoCache.get(rawLogoUrl) ?? null;
+  }, [rawLogoUrl, inlineLogo]);
+
+  useEffect(() => {
+    if (!open || !rawLogoUrl || cachedLogoDataUrl) return;
+    let active = true;
+    void fetchImageAsDataUrl(rawLogoUrl).then((dataUrl) => {
+      if (!dataUrl) return;
+      inlineLogoCache.set(rawLogoUrl, dataUrl);
+      if (active) {
+        setInlineLogo({ sourceUrl: rawLogoUrl, dataUrl });
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [open, rawLogoUrl, cachedLogoDataUrl]);
+
+  const logoUrl = rawLogoUrl ? (cachedLogoDataUrl ?? rawLogoUrl) : null;
 
   const invoiceNumber = useMemo(() => {
     return formatInvoiceNumber(data?.arreglo);
@@ -107,12 +143,13 @@ export default function ArregloPrintableInvoiceModal({
     return buildArregloPrintableInvoiceHtml({
       data,
       tenantName,
+      logoUrl,
       cliente,
       showPrices,
       showDiscounts: showPrices && showDiscounts,
       showObservations,
     });
-  }, [data, tenantName, cliente, showPrices, showDiscounts, showObservations]);
+  }, [data, tenantName, logoUrl, cliente, showPrices, showDiscounts, showObservations]);
 
   const handlePrint = () => {
     const iframe = iframeRef.current;

@@ -3,6 +3,7 @@ import { normalizeSubscriptionPlan } from "@/lib/subscription";
 import { normalizeUserRole, type PermissionValue } from "@/lib/permissions";
 import { fetchEffectivePermissions } from "@/lib/permissions.server";
 import { telemetry, identityFromClaims, type TelemetryIdentity } from "@/lib/telemetry";
+import { tenantService } from "@/app/api/tenant/tenantService";
 import AppClientLayout from "./AppClientLayout";
 
 export default async function AppLayout({
@@ -12,6 +13,7 @@ export default async function AppLayout({
 }) {
   let initialPermissions: PermissionValue[] = [];
   let tenantName: string | undefined;
+  let tenantLogoPath: string | null = null;
   let identity: TelemetryIdentity | null = null;
 
   try {
@@ -26,13 +28,20 @@ export default async function AppLayout({
       }
 
       tenantName = typeof claims.tenant_name === "string" ? claims.tenant_name : undefined;
+      const tenantId = typeof claims.tenant_id === "string" ? claims.tenant_id.trim() : "";
 
       const userRole = normalizeUserRole(claims.user_role);
       const planSub = normalizeSubscriptionPlan(claims.plan_sub);
 
-      if (userRole && planSub) {
-        initialPermissions = await fetchEffectivePermissions(supabase, userRole, planSub);
-      }
+      const [permissions, tenantRes] = await Promise.all([
+        userRole && planSub ? fetchEffectivePermissions(supabase, userRole, planSub) : Promise.resolve([]),
+        tenantId
+          ? tenantService.getTenantLogo(supabase, tenantId)
+          : Promise.resolve({ data: null, error: null }),
+      ]);
+
+      initialPermissions = permissions;
+      tenantLogoPath = tenantRes.data?.logo_path ?? null;
     }
   } catch {
   }
@@ -41,10 +50,10 @@ export default async function AppLayout({
     <AppClientLayout
       initialPermissions={initialPermissions}
       tenantName={tenantName}
+      tenantLogoPath={tenantLogoPath}
       identity={identity}
     >
       {children}
     </AppClientLayout>
   );
 }
-

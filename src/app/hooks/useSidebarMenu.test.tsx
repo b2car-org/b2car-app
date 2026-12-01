@@ -22,7 +22,6 @@ vi.mock("@/app/login/actions", () => ({
 
 vi.mock("@/app/providers/TenantProvider", () => ({
   useTenant: () => ({
-    tenantName: "B2Car",
     hasPermission: (p: PermissionValue) => {
       if (state.permissions) return state.permissions.includes(p);
       return mockHasPermission(state.role, state.pro ? SubscriptionPlan.Pro : SubscriptionPlan.Base)(p);
@@ -37,6 +36,8 @@ afterEach(() => {
   state.pro = true;
   state.role = UserRole.Admin;
   state.permissions = null;
+  state.talleres = [];
+  state.tallerSeleccionadoId = "";
 });
 
 describe("useSidebarMenu", () => {

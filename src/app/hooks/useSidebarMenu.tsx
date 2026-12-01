@@ -54,7 +54,7 @@ export type SidebarMenuItem = {
 export function useSidebarMenu() {
   const [isLoggingOut, setIsLoggingOut] = useState(false);
   const router = useRouter();
-  const { tenantName, hasPermission } = useTenant();
+  const { hasPermission } = useTenant();
   const canViewConfiguration = hasPermission(Permission.TallerView);
   const canViewEmployees = hasPermission(Permission.EmpleadosView);
   const canViewInvoices = hasPermission(Permission.FacturasView);
@@ -163,5 +163,5 @@ export function useSidebarMenu() {
     ];
   }, [canViewConfiguration, canViewDocuments, canViewEmployees, hasPermission, isLoggingOut, router]);
 
-  return { tenantName, items, isLoggingOut } as const;
+  return { items, isLoggingOut } as const;
 }

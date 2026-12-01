@@ -5,6 +5,7 @@ import { Building2, CheckCircle2, Facebook, Info, Instagram, Loader2, MessageCir
 import Button from "@/app/components/ui/Button";
 import ListSpinner from "@/app/components/ui/ListSpinner";
 import TallerSelector from "@/app/components/ui/TallerSelector";
+import TenantLogoSection from "@/app/components/tenant/TenantLogoSection";
 import { useTenant } from "@/app/providers/TenantProvider";
 import { useToast } from "@/app/providers/ToastProvider";
 import { COLOR, REQUIRED_ICON_COLOR } from "@/theme/theme";
@@ -140,9 +141,10 @@ export default function TalleresPage() {
 
       if (error) {
         toast.error("No se pudo guardar", error);
-      } else {
-        toast.success("Taller guardado", "Los datos se actualizaron correctamente.");
+        return;
       }
+
+      toast.success("Taller guardado", "Los datos se actualizaron correctamente.");
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "Error inesperado al guardar";
       toast.error("Error", msg);
@@ -153,26 +155,27 @@ export default function TalleresPage() {
 
   return (
     <div style={styles.container}>
-      <TallerSelector
-        value={activeTallerId}
-        onChange={setTallerSeleccionadoId}
-      />
-
       <main style={styles.content}>
-        {loading && talleres.length === 0 ? (
-          <div style={styles.spinnerWrapper}>
-            <ListSpinner />
-          </div>
-        ) : talleres.length === 0 || !currentTaller ? (
-          <section style={styles.card}>
-            <div style={styles.emptyState}>
-              <Building2 size={36} color={COLOR.ICON.MUTED} />
-              <p style={styles.emptyText}>No hay talleres configurados para este negocio.</p>
+        <div style={styles.gridContainer}>
+          <TenantLogoSection />
+
+          <TallerSelector
+            value={activeTallerId}
+            onChange={setTallerSeleccionadoId}
+          />
+
+          {loading && talleres.length === 0 ? (
+            <div style={styles.spinnerWrapper}>
+              <ListSpinner />
             </div>
-          </section>
-        ) : (
-          <div style={styles.gridContainer}>
-            {(() => {
+          ) : talleres.length === 0 || !currentTaller ? (
+            <section style={styles.card}>
+              <div style={styles.emptyState}>
+                <Building2 size={36} color={COLOR.ICON.MUTED} />
+                <p style={styles.emptyText}>No hay talleres configurados para este negocio.</p>
+              </div>
+            </section>
+          ) : (() => {
               const taller = currentTaller;
               const draft = drafts[taller.id] ?? draftFromTaller(taller);
               const isSaving = savingId === taller.id;
@@ -324,8 +327,7 @@ export default function TalleresPage() {
                 </section>
               );
             })()}
-          </div>
-        )}
+        </div>
       </main>
     </div>
   );

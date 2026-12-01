@@ -66,6 +66,8 @@ export type FacturaPresentacion = {
   mostrarDescuento?: true;
   /** Redes del taller al momento de emitir; se imprimen debajo de la condición IVA del emisor. */
   redesSociales?: RedesSociales;
+  /** Ruta en Storage del logo del negocio al momento de emitir; reemplaza el título del emisor. */
+  logoPath?: string;
 };
 
 export type FacturaIssueGrupo = "RECEPTOR" | "COMPROBANTE" | "DETALLE" | "CONFIGURACION" | "EMISION";

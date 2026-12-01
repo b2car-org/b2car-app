@@ -290,3 +290,44 @@ describe("formatInvoiceNumber", () => {
   });
 });
 
+describe("buildArregloPrintableInvoiceHtml logo del taller", () => {
+  const dataConTaller = {
+    arreglo: {
+      id: "arreglo-logo",
+      estado: "TERMINADO",
+      fecha: "2026-10-10",
+      precio_final: 100,
+      precios_incluyen_iva: true,
+      vehiculo: {},
+      taller: { id: "t1", nombre: "Neumáticos Arturo", ubicacion: "Av. Mitre 123" },
+      observaciones: "",
+    },
+    detalles: [],
+    asignaciones: [],
+    detalle_formulario: null,
+  } as unknown as ArregloDetalleData;
+
+  it("reemplaza el nombre del taller por el logo y mantiene la dirección cuando logoUrl es válida", () => {
+    const html = buildArregloPrintableInvoiceHtml({
+      data: dataConTaller,
+      tenantName: "Neumáticos Arturo",
+      logoUrl: "/api/tenant/taller/t1/logo?v=logo.png",
+    });
+
+    expect(html).toContain('<img class="brand-logo" src="/api/tenant/taller/t1/logo?v=logo.png" alt="Neumáticos Arturo" />');
+    expect(html).not.toContain('<div class="brand-name">');
+    expect(html).toContain('<div class="brand-address">Av. Mitre 123</div>');
+  });
+
+  it("ignora URLs inseguras y conserva el nombre del taller", () => {
+    const html = buildArregloPrintableInvoiceHtml({
+      data: dataConTaller,
+      tenantName: "Neumáticos Arturo",
+      logoUrl: "javascript:alert(1)",
+    });
+
+    expect(html).not.toContain('<img class="brand-logo"');
+    expect(html).toContain('<div class="brand-name">Neumáticos Arturo</div>');
+  });
+});
+

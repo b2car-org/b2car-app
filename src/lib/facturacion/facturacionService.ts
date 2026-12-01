@@ -81,6 +81,8 @@ import {
 import type { TenantActor } from "./serverAuth";
 import { logger } from "../logger";
 import { redesSocialesDe, tieneRedesSociales, type RedesSociales } from "../redesSociales";
+import { downloadTenantLogo } from "../tenantLogoStorage";
+import { tenantService } from "@/app/api/tenant/tenantService";
 import { getIvaRate } from "../ivaRate";
 import { expandirLineasOriginales, importeFacturadoCents } from "./notaCreditoConceptos";
 
@@ -129,6 +131,8 @@ type CanonicalSource = {
   observaciones?: string | null;
   /** Redes sociales configuradas en el taller del origen (vacío si no tiene taller o redes). */
   redesSociales?: RedesSociales;
+  /** Ruta en Storage del logo del taller del origen (null si no tiene). */
+  logoPath?: string | null;
 };
 
 /**
@@ -921,9 +925,9 @@ async function getCanonicalArreglo(tenantId: string, arregloId: string, receptor
     repuestos.lineas.forEach((line) => lineas.push({ ...line, ordinal: lineas.length + 1 }));
     stockOrigins.push(...repuestos.stockOrigins);
   }
-  const [resolvedReceiver, redesSociales] = await Promise.all([
+  const [resolvedReceiver, emisorPresentacion] = await Promise.all([
     resolveSourceReceiver(tenantId, clienteId, receptor),
-    getRedesSocialesTaller(tenantId, nullable(repair.taller_id)),
+    getPresentacionEmisor(tenantId, nullable(repair.taller_id)),
   ]);
   return {
     id: text(repair.id), origenTipo: "ARREGLO", fecha: nullable(repair.fecha),
@@ -933,7 +937,8 @@ async function getCanonicalArreglo(tenantId: string, arregloId: string, receptor
     clienteId,
     patente: nullable(record(vehicle).patente)?.toUpperCase() ?? null,
     observaciones: nullable(repair.observaciones),
-    redesSociales,
+    redesSociales: emisorPresentacion.redesSociales,
+    logoPath: emisorPresentacion.logoPath,
     ...resolvedReceiver,
     lineas: lineas.map((line) => ({ ...line, snapshot: {
       ...line.snapshot, preciosIncluyenIva: repair.precios_incluyen_iva !== false,
@@ -961,30 +966,38 @@ async function getCanonicalVenta(tenantId: string, operationId: string, receptor
   const rawVenta = operation.operaciones_venta;
   const venta = Array.isArray(rawVenta) ? rawVenta[0] : (rawVenta as Record<string, unknown> | null | undefined);
   const clienteId = nullable(venta?.cliente_id) ?? nullable(operation.cliente_id);
-  const [resolvedReceiver, redesSociales] = await Promise.all([
+  const [resolvedReceiver, emisorPresentacion] = await Promise.all([
     resolveSourceReceiver(tenantId, clienteId, receptor),
-    getRedesSocialesTaller(tenantId, nullable(operation.taller_id)),
+    getPresentacionEmisor(tenantId, nullable(operation.taller_id)),
   ]);
   return {
     id: text(operation.id), origenTipo: "VENTA", fecha: nullable(operation.fecha), total,
     clienteId,
     patente: null,
     observaciones: nullable(operation.observaciones),
-    redesSociales,
+    redesSociales: emisorPresentacion.redesSociales,
+    logoPath: emisorPresentacion.logoPath,
     ...resolvedReceiver,
     lineas: resolved.lineas, stockOrigins: resolved.stockOrigins,
   };
 }
 
-/** Redes sociales del taller; un origen sin taller (o un taller sin redes) no aporta ninguna. */
-async function getRedesSocialesTaller(tenantId: string, tallerId: string | null): Promise<RedesSociales> {
-  if (!tallerId) return {};
+async function getPresentacionEmisor(
+  tenantId: string,
+  tallerId: string | null,
+): Promise<{ redesSociales: RedesSociales; logoPath: string | null }> {
   const supabase = await createClient();
-  const { data, error } = await supabase
-    .from("talleres").select("whatsapp, instagram, facebook")
-    .eq("id", tallerId).eq("tenant_id", tenantId).maybeSingle();
-  if (error) throw new Error("No se pudieron cargar las redes sociales del taller");
-  return redesSocialesDe(data);
+  const [tallerRes, tenantRes] = await Promise.all([
+    tallerId
+      ? supabase.from("talleres").select("whatsapp, instagram, facebook").eq("id", tallerId).eq("tenant_id", tenantId).maybeSingle()
+      : Promise.resolve({ data: null, error: null }),
+    tenantService.getTenantLogo(supabase, tenantId),
+  ]);
+  if (tallerRes.error) throw new Error("No se pudieron cargar las redes sociales del taller");
+  return {
+    redesSociales: redesSocialesDe(tallerRes.data),
+    logoPath: nullable(tenantRes.data?.logo_path),
+  };
 }
 
 async function getCanonicalSource(tenantId: string, tipo: FacturaOrigenTipo, id: string, receptor: ReceptorResolution = "PERFIL") {
@@ -1911,12 +1924,14 @@ function facturaPresentacion(
   const observaciones = input.incluirObservaciones ? text(input.observaciones) : "";
   const patente = input.incluirPatente && origenTipo === "ARREGLO" ? text(source.patente) : "";
   const redesSociales = input.incluirRedesSociales && tieneRedesSociales(source.redesSociales) ? source.redesSociales : undefined;
+  const logoPath = nullable(source.logoPath);
   return {
     ...(observaciones ? { observaciones } : {}),
     ...(patente ? { patente } : {}),
     ...(input.ocultarPreciosLineas === true ? { ocultarPreciosLineas: true as const } : {}),
     ...(input.mostrarDescuento === true && input.ocultarPreciosLineas !== true ? { mostrarDescuento: true as const } : {}),
     ...(redesSociales ? { redesSociales } : {}),
+    ...(logoPath ? { logoPath } : {}),
   };
 }
 
@@ -1925,12 +1940,14 @@ function parsePresentacion(value: unknown): FacturaPresentacion {
   const observaciones = text(row.observaciones);
   const patente = text(row.patente);
   const redesSociales = redesSocialesDe(row.redesSociales);
+  const logoPath = nullable(row.logoPath);
   return {
     ...(observaciones ? { observaciones } : {}),
     ...(patente ? { patente } : {}),
     ...(row.ocultarPreciosLineas === true ? { ocultarPreciosLineas: true as const } : {}),
     ...(row.mostrarDescuento === true && row.ocultarPreciosLineas !== true ? { mostrarDescuento: true as const } : {}),
     ...(tieneRedesSociales(redesSociales) ? { redesSociales } : {}),
+    ...(logoPath ? { logoPath } : {}),
   };
 }
 
@@ -2012,8 +2029,24 @@ export async function previewSourceFactura(
   return { revision, issues: collector.issues };
 }
 
+async function resolveEmitterLogo(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  logoPath: string | null | undefined,
+) {
+  if (!logoPath) return null;
+  try {
+    return await downloadTenantLogo(supabase, logoPath);
+  } catch (cause) {
+    logger.warn("No se pudo cargar el logo del negocio para la factura", cause);
+    return null;
+  }
+}
+
 /** HTML del borrador con el mismo layout fiscal y reglas de paginación del PDF autorizado, sin generar el PDF. */
 export async function buildFacturaPreviewHtml(revision: FacturaRevision): Promise<string> {
+  const emitterLogo = revision.presentacion.logoPath
+    ? await resolveEmitterLogo(await createClient(), revision.presentacion.logoPath)
+    : null;
   const fiscal: FiscalPdfInvoice = {
     id: revision.origenId,
     emisorSnapshot: revision.emisor,
@@ -2037,6 +2070,7 @@ export async function buildFacturaPreviewHtml(revision: FacturaRevision): Promis
     caeVencimiento: null,
     draft: true,
     presentacion: revision.presentacion,
+    emitterLogo,
     lineas: revision.lineas.map((line) => ({
       codigo: line.codigo ?? null,
       descripcion: line.descripcion,
@@ -2491,10 +2525,12 @@ export async function issueNotaFiscal(
     }
     retry = priorInvoice;
   }
+  const originalPresentacion = parsePresentacion(original.presentacion_snapshot);
   return emitDocument({
     actor, source, config, documentType: input.tipo, idempotencyKey: input.idempotencyKey,
     receiver: source.receptor, dates, condition,
     lines: source.lineas, fceSistema: null, associated: original, retry, intentHash, devoluciones, stockOrigins, allowLegacyRetry,
+    ...(originalPresentacion.logoPath ? { presentacion: { logoPath: originalPresentacion.logoPath } } : {}),
   });
 }
 
@@ -2762,16 +2798,19 @@ export async function exportFacturasRows(tenantId: string, filters: FacturasList
 // v9: referencia a la factura asociada en NC/ND, Transparencia Fiscal (RG 5614) en clase B,
 //     filas más bajas y pie en hoja nueva cuando no entra.
 // v10: unifica las plantillas v8 y v9, desarrolladas en ramas paralelas.
-const PDF_TEMPLATE_VERSION = "fiscal-v4";
+// v11: agrega soporte para logo del negocio en el encabezado del PDF fiscal.
+const PDF_TEMPLATE_VERSION = "fiscal-v8";
 const PDF_BUCKET = "facturacion-comprobantes";
 export function isVerifiedFiscalPdfCache(input: {
   storedPath: string | null;
   storedVersion: string;
   expectedPath: string;
+  expectedVersion?: string;
   storedSha256: string;
   bytes: Uint8Array;
 }): boolean {
-  if (input.storedPath !== input.expectedPath || input.storedVersion !== PDF_TEMPLATE_VERSION || !/^[a-f0-9]{64}$/.test(input.storedSha256)) return false;
+  const expectedVersion = input.expectedVersion ?? PDF_TEMPLATE_VERSION;
+  if (input.storedPath !== input.expectedPath || input.storedVersion !== expectedVersion || !/^[a-f0-9]{64}$/.test(input.storedSha256)) return false;
   return createHash("sha256").update(input.bytes).digest("hex") === input.storedSha256;
 }
 
@@ -2816,6 +2855,14 @@ export async function resolvePdfEmitterSnapshot(
   return { ...emitter, ingresosBrutos, ingresosBrutosCondicion: config.ingresosBrutosCondicion };
 }
 
+function pdfTemplateVersionForLogo(snapshotLogoPath: string | undefined, resolvedLogoPath: string | null): string {
+  if (!snapshotLogoPath && resolvedLogoPath) {
+    const hash = createHash("sha256").update(resolvedLogoPath).digest("hex").slice(0, 12);
+    return `${PDF_TEMPLATE_VERSION}:${hash}`;
+  }
+  return PDF_TEMPLATE_VERSION;
+}
+
 export async function buildFacturaPdf(tenantId: string, facturaId: string): Promise<{ bytes: Uint8Array; filename: string }> {
   const supabase = await createClient();
   const detail = await getFacturaDetalle(tenantId, facturaId);
@@ -2824,22 +2871,27 @@ export async function buildFacturaPdf(tenantId: string, facturaId: string): Prom
     .select("pdf_storage_path, pdf_sha256, pdf_template_version").eq("id", facturaId).eq("tenant_id", tenantId).single();
   if (invoiceError || !invoice) throw new FacturacionValidationError("No se pudo verificar la caché del PDF fiscal");
   const invoiceRecord = record(invoice);
+  const resolvedLogoPath = detail.presentacion?.logoPath
+    ?? nullable((await tenantService.getTenantLogo(supabase, tenantId)).data?.logo_path);
+  const expectedTemplateVersion = pdfTemplateVersionForLogo(detail.presentacion?.logoPath, resolvedLogoPath);
   const canonicalPath = `${tenantId}/${detail.ambiente.toLowerCase()}/${detail.id}/${PDF_TEMPLATE_VERSION}.pdf`;
   const storedPath = nullable(invoiceRecord.pdf_storage_path);
   const expectedHash = text(invoiceRecord.pdf_sha256);
-  if (storedPath === canonicalPath && text(invoiceRecord.pdf_template_version) === PDF_TEMPLATE_VERSION && /^[a-f0-9]{64}$/.test(expectedHash)) {
+  if (storedPath === canonicalPath && text(invoiceRecord.pdf_template_version) === expectedTemplateVersion && /^[a-f0-9]{64}$/.test(expectedHash)) {
     const downloaded = await supabase.storage.from(PDF_BUCKET).download(canonicalPath);
     if (!downloaded.error && downloaded.data) {
       const cachedBytes = new Uint8Array(await downloaded.data.arrayBuffer());
       if (isVerifiedFiscalPdfCache({
         storedPath, storedVersion: text(invoiceRecord.pdf_template_version), expectedPath: canonicalPath,
+        expectedVersion: expectedTemplateVersion,
         storedSha256: expectedHash, bytes: cachedBytes,
       })) return { bytes: cachedBytes, filename: pdfFilename(detail) };
     }
   }
-  const [emisorSnapshot, receptorSnapshot] = await Promise.all([
+  const [emisorSnapshot, receptorSnapshot, emitterLogo] = await Promise.all([
     resolvePdfEmitterSnapshot(tenantId, detail.ambiente, detail.emisorSnapshot, detail.tipoComprobante),
     resolvePdfReceiverSnapshot(tenantId, detail.receptorSnapshot),
+    resolveEmitterLogo(supabase, resolvedLogoPath),
   ]);
   const fiscal: FiscalPdfInvoice = {
     id: detail.id, emisorSnapshot,
@@ -2854,6 +2906,7 @@ export async function buildFacturaPdf(tenantId: string, facturaId: string): Prom
     numeroComprobante: detail.numeroComprobante!, cae: detail.cae!, caeVencimiento: detail.caeVencimiento!,
     lineas: detail.lineas.map(fiscalPdfLine),
     presentacion: detail.presentacion ?? null,
+    emitterLogo,
     comprobanteAsociado: detail.documentoTipo !== "FACTURA" && detail.documentoAsociado?.numeroComprobante
       ? {
         tipoComprobante: detail.documentoAsociado.tipoComprobante,
@@ -2874,7 +2927,7 @@ export async function buildFacturaPdf(tenantId: string, facturaId: string): Prom
   const { error: metadataError } = await admin.from("facturas_electronicas").update({
     pdf_storage_path: path,
     pdf_sha256: createHash("sha256").update(bytes).digest("hex"),
-    pdf_template_version: PDF_TEMPLATE_VERSION,
+    pdf_template_version: expectedTemplateVersion,
   }).eq("id", facturaId).eq("tenant_id", tenantId);
   if (metadataError) throw new Error("No se pudo guardar la versión y la huella del PDF fiscal");
   return { bytes, filename: pdfFilename(detail) };

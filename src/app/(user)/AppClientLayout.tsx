@@ -12,7 +12,7 @@ import { PanelLeft } from "lucide-react";
 import { COLOR, BREAKPOINTS } from "@/theme/theme";
 import { css } from "@emotion/react";
 import { SidebarMenuKey, useSidebarMenu } from "@/app/hooks/useSidebarMenu";
-import TenantNameText from "@/app/components/ui/TenantNameText";
+import TenantBrand from "@/app/components/ui/TenantBrand";
 import { getLandingPathForPermissions, Permission, type PermissionValue } from "@/lib/permissions";
 import { telemetry, type TelemetryIdentity } from "@/lib/telemetry";
 
@@ -20,6 +20,7 @@ export type AppClientLayoutProps = {
   children: React.ReactNode;
   initialPermissions?: PermissionValue[];
   tenantName?: string;
+  tenantLogoPath?: string | null;
   identity?: TelemetryIdentity | null;
 };
 
@@ -27,6 +28,7 @@ export default function AppClientLayout({
   children,
   initialPermissions,
   tenantName,
+  tenantLogoPath,
   identity,
 }: AppClientLayoutProps) {
   useEffect(() => {
@@ -39,6 +41,7 @@ export default function AppClientLayout({
     <TenantProvider
       initialPermissions={initialPermissions}
       initialTenantName={tenantName}
+      initialTenantLogoPath={tenantLogoPath}
     >
       <CuentasFinancierasProvider>
         <ModalMessageProvider>
@@ -54,7 +57,7 @@ export default function AppClientLayout({
 function AppShell({ children }: { children: React.ReactNode }) {
   const [collapsed, setCollapsed] = useState(false);
 
-  const { tenantName, items } = useSidebarMenu();
+  const { items } = useSidebarMenu();
   const { canAccessPath, hasPermission } = useTenant();
   const pathname = usePathname();
   const router = useRouter();
@@ -80,6 +83,7 @@ function AppShell({ children }: { children: React.ReactNode }) {
       },
       brandBadge: {
         ...styles.brandBadge,
+        maxWidth: collapsed ? "3rem" : "2rem",
         cursor: "pointer",
       },
       brandTextWrap: {
@@ -110,25 +114,20 @@ function AppShell({ children }: { children: React.ReactNode }) {
                   collapsed ? "Expandir sidebar" : "Colapsar sidebar"
                 }
               >
-                <PanelLeft style={{ width: "3rem" }} size={18} />
+                <PanelLeft size={18} />
               </div>
               {!collapsed && (
                 <Divider
                   orientation="vertical"
                   style={{
-                    margin: "0.5rem 0.5rem",
+                    margin: "0.375rem 0.5rem 0.375rem 0.25rem",
                     overflow: "hidden",
                     textOverflow: "ellipsis",
                   }}
                 />
               )}
               <div style={s.brandTextWrap}>
-                <TenantNameText
-                  name={tenantName}
-                  maxFontSize={20}
-                  minFontSize={6}
-                  style={s.title}
-                />
+                <TenantBrand styles={{ text: s.title }} />
               </div>
             </div>
 

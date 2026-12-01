@@ -20,6 +20,7 @@ type InvoiceLine = {
 export type BuildInvoiceOptions = {
   data: ArregloDetalleData;
   tenantName?: string;
+  logoUrl?: string | null;
   cliente?: Cliente | null;
   showPrices?: boolean;
   showDiscounts?: boolean;
@@ -48,6 +49,7 @@ export function openArregloPrintableInvoice(
 export function buildArregloPrintableInvoiceHtml({
   data,
   tenantName,
+  logoUrl,
   cliente,
   showPrices = true,
   showDiscounts = false,
@@ -56,6 +58,7 @@ export function buildArregloPrintableInvoiceHtml({
   const arreglo = data.arreglo;
   const vehiculo = arreglo.vehiculo;
   const normalizedTenant =  String(tenantName ?? "").trim() || "Taller";
+  const resolvedLogoUrl = sanitizeLogoUrl(logoUrl);
   const serviceLines = buildServiceLines(data);
   const repuestoLines = buildRepuestoLines(data);
   const subtotalNetoServicios = serviceLines.reduce((acc, l) => acc + roundCurrency(l.total), 0);
@@ -107,7 +110,7 @@ export function buildArregloPrintableInvoiceHtml({
     }
     .header {
       display: grid;
-      grid-template-columns: 250px 1fr 74px 92px;
+      grid-template-columns: 265px 1fr 70px 92px;
       align-items: stretch;
       border-bottom: 2px solid #222;
       min-height: 42px;
@@ -115,14 +118,25 @@ export function buildArregloPrintableInvoiceHtml({
     .brand {
       display: grid;
       align-content: center;
-      gap: 1px;
-      padding: 4px 8px;
+      justify-items: start;
+      text-align: left;
+      gap: 4px;
+      padding: 6px 10px;
       border-right: 2px solid #222;
     }
     .brand-name {
       font-size: 24px;
       font-weight: 800;
       letter-spacing: 0.5px;
+    }
+    .brand-logo {
+      display: block;
+      max-width: 100%;
+      max-height: 50px;
+      width: auto;
+      height: auto;
+      object-fit: contain;
+      object-position: left center;
     }
     .brand-arrow {
       margin-left: 6px;
@@ -353,7 +367,11 @@ export function buildArregloPrintableInvoiceHtml({
     <section class="sheet">
       <div class="header">
         <div class="brand">
-          <div class="brand-name">${escapeHtml(normalizedTenant)}</div>
+          ${
+            resolvedLogoUrl
+              ? `<img class="brand-logo" src="${escapeHtml(resolvedLogoUrl)}" alt="${escapeHtml(normalizedTenant)}" />`
+              : `<div class="brand-name">${escapeHtml(normalizedTenant)}</div>`
+          }
           <div class="brand-address">${escapeHtml(arreglo.taller?.ubicacion || "")}</div>
         </div>
         <div class="doc-title">Detalle de arreglo</div>
@@ -673,6 +691,19 @@ export function shortInvoiceNumber(id: string): string {
   const normalized = String(id ?? "").replace(/\D/g, "");
   if (normalized) return normalized.slice(-8).padStart(8, "0");
   return String(id ?? "").slice(0, 8).padStart(8, "0");
+}
+
+function sanitizeLogoUrl(value: string | null | undefined): string | null {
+  const trimmed = String(value ?? "").trim();
+  if (!trimmed) return null;
+  if (
+    trimmed.startsWith("/")
+    || /^https?:\/\//i.test(trimmed)
+    || /^data:image\/(?:png|jpeg|jpg|webp)(?:;[a-z0-9=_-]+)*;base64,[A-Za-z0-9+/=]+$/i.test(trimmed)
+  ) {
+    return trimmed;
+  }
+  return null;
 }
 
 function escapeHtml(value: string | number): string {

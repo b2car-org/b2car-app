@@ -413,6 +413,15 @@ describe("vista HTML del comprobante", () => {
     }],
     ["con redes sociales del taller", { ...draft, presentacion: { redesSociales: { whatsapp: "+54 9 11 5555-5555", instagram: "tallerb2car", facebook: "Taller B2Car" } } }],
     ["con patente y observaciones", { ...draft, presentacion: { patente: "AB123CD", observaciones: "Garantía de 3 meses.\nRetirar antes del viernes." } }],
+    ["con logo del taller en el encabezado", {
+      ...draft,
+      emitterLogo: {
+        bytes: Uint8Array.from(Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64")),
+        mimeType: "image/png",
+        width: 240,
+        height: 60,
+      },
+    }],
   ];
 
   it.each(casos)("dibuja lo mismo que el PDF, hoja por hoja: %s", async (_name, overrides) => {
@@ -463,6 +472,21 @@ describe("vista HTML del comprobante", () => {
     const html = await generateFiscalInvoiceHtml(invoice());
     expect(htmlTexts(html)).toContain("CAE N°: 86350822627580");
     expect(html).toContain('<image href="data:image/svg+xml;base64,');
+  });
+
+  it("reemplaza el nombre del emisor por el logo del taller manteniendo Razón Social debajo", async () => {
+    const pngBytes = Uint8Array.from(
+      Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64"),
+    );
+    const html = await generateFiscalInvoiceHtml(invoice({
+      ...draft,
+      emitterLogo: { bytes: pngBytes, mimeType: "image/png", width: 240, height: 60 },
+    }));
+    const texts = htmlTexts(html);
+    expect(texts).not.toContain("B2CAR");
+    expect(texts).toContain("Razón Social:");
+    expect(texts).toContain("B2Car SRL");
+    expect(html).toContain('<image href="data:image/png;base64,');
   });
 
   it("escapa el texto libre y lo muestra literal", async () => {

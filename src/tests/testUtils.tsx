@@ -8,6 +8,7 @@ import {
   type UserRoleValue,
   canAccessPathWithPermissions,
 } from "@/lib/permissions";
+import { getTenantLogoUrl } from "@/lib/tenantLogo";
 import { SubscriptionPlan, type SubscriptionPlanValue } from "@/lib/subscription";
 
 export const MOCK_ADMIN_PERMISSIONS: PermissionValue[] = Object.values(Permission);
@@ -57,10 +58,14 @@ export type TenantTestProviderProps = Partial<TenantContextValue> & {
 export function TenantTestProvider({
   children,
   tenantName = "B2Car",
+  tenantLogoPath = null,
+  tenantLogoUrl: customTenantLogoUrl,
   talleres = [],
   tallerSeleccionadoId = "",
   setTallerSeleccionadoId = () => {},
   updateTaller = async () => ({ data: null, error: null }),
+  uploadTenantLogo = async () => ({ data: null, error: null }),
+  deleteTenantLogo = async () => ({ data: null, error: null }),
   loading = false,
   hasPermission = () => true,
   canAccessPath: customCanAccessPath,
@@ -68,14 +73,20 @@ export function TenantTestProvider({
   const defaultCanAccessPath = (pathname: string) => {
     return canAccessPathWithPermissions(pathname, hasPermission);
   };
+  const tenantLogoUrl =
+    customTenantLogoUrl !== undefined ? customTenantLogoUrl : getTenantLogoUrl(tenantLogoPath);
 
   const value: TenantContextValue = {
     loading,
     tenantName,
+    tenantLogoPath,
+    tenantLogoUrl,
     talleres,
     tallerSeleccionadoId,
     setTallerSeleccionadoId,
     updateTaller,
+    uploadTenantLogo,
+    deleteTenantLogo,
     hasPermission,
     canAccessPath: customCanAccessPath ?? defaultCanAccessPath,
   };

@@ -4,19 +4,27 @@ import TalleresPage from "./page";
 import type { Taller } from "@/model/types";
 
 const mockUpdateTaller = vi.fn();
+const mockUploadTenantLogo = vi.fn();
+const mockDeleteTenantLogo = vi.fn();
 const mockToastSuccess = vi.fn();
 const mockToastError = vi.fn();
 const mockSetTallerSeleccionadoId = vi.fn();
 
 let mockTalleres: Taller[] = [];
+let mockTenantName = "Neumáticos Arturo";
+let mockTenantLogoPath: string | null = null;
 let mockLoading = false;
 let mockSelectedTallerId = "";
 
 vi.mock("@/app/providers/TenantProvider", () => ({
   useTenant: () => ({
+    tenantName: mockTenantName,
+    tenantLogoPath: mockTenantLogoPath,
     talleres: mockTalleres,
     loading: mockLoading,
     updateTaller: mockUpdateTaller,
+    uploadTenantLogo: mockUploadTenantLogo,
+    deleteTenantLogo: mockDeleteTenantLogo,
     tallerSeleccionadoId: mockSelectedTallerId || mockTalleres[0]?.id || "",
     setTallerSeleccionadoId: mockSetTallerSeleccionadoId,
   }),
@@ -236,5 +244,80 @@ describe("TalleresPage", () => {
         facebook: null,
       });
     });
+  });
+
+  it("muestra la vista previa del logo del negocio guardado y permite quitarlo al guardar", async () => {
+    mockTenantName = "Neumáticos Arturo";
+    mockTenantLogoPath = "ten-1/tenant/logo.png";
+    mockTalleres = [
+      {
+        id: "tal-1",
+        nombre: "Sucursal Centro",
+        ubicacion: "Av. Mitre 500",
+        valor_hora: 14000,
+      },
+    ];
+    mockDeleteTenantLogo.mockResolvedValue({ data: { logo_path: null }, error: null });
+
+    render(<TalleresPage />);
+
+    const preview = screen.getByTestId("tenant-logo-preview") as HTMLImageElement;
+    expect(preview.getAttribute("src")).toBe("/api/tenant/logo?v=ten-1%2Ftenant%2Flogo.png");
+
+    fireEvent.click(screen.getByTestId("tenant-logo-remove"));
+    expect(screen.getByText(/El logo actual se quitará al guardar los cambios/i)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId("tenant-logo-save"));
+
+    await waitFor(() => {
+      expect(mockDeleteTenantLogo).toHaveBeenCalledTimes(1);
+      expect(mockToastSuccess).toHaveBeenCalledWith("Logo eliminado", "Se quitó el logo del negocio.");
+    });
+  });
+
+  it("permite seleccionar un logo nuevo para el negocio y subirlo al guardar logo", async () => {
+    mockTenantName = "Neumáticos Arturo";
+    mockTenantLogoPath = null;
+    mockTalleres = [
+      {
+        id: "tal-1",
+        nombre: "Sucursal Centro",
+        ubicacion: "Av. Mitre 500",
+        valor_hora: 14000,
+      },
+    ];
+    mockUploadTenantLogo.mockResolvedValue({
+      data: { logo_path: "ten-1/tenant/new.png" },
+      error: null,
+    });
+    const originalCreateObjectURL = URL.createObjectURL;
+    const originalRevokeObjectURL = URL.revokeObjectURL;
+    URL.createObjectURL = vi.fn(() => "blob:http://localhost/mock-logo");
+    URL.revokeObjectURL = vi.fn();
+
+    try {
+      render(<TalleresPage />);
+
+      const file = new File(["png-bytes"], "arturo.png", { type: "image/png" });
+      const input = screen.getByTestId("tenant-logo-input");
+      fireEvent.change(input, { target: { files: [file] } });
+
+      await waitFor(() => {
+        expect(screen.getByTestId("tenant-logo-preview")).toHaveAttribute(
+          "src",
+          "blob:http://localhost/mock-logo",
+        );
+      });
+
+      fireEvent.click(screen.getByTestId("tenant-logo-save"));
+
+      await waitFor(() => {
+        expect(mockUploadTenantLogo).toHaveBeenCalledWith(file);
+        expect(mockToastSuccess).toHaveBeenCalledWith("Logo guardado", "El logo del negocio se actualizó correctamente.");
+      });
+    } finally {
+      URL.createObjectURL = originalCreateObjectURL;
+      URL.revokeObjectURL = originalRevokeObjectURL;
+    }
   });
 });

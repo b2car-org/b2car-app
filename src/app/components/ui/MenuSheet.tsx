@@ -6,21 +6,23 @@ import SidebarItem from "./SidebarItem";
 import { css } from "@emotion/react";
 import { SidebarMenuKey, useSidebarMenu } from "@/app/hooks/useSidebarMenu";
 import { useSheet } from "@/app/providers/SheetProvider";
-import TenantNameText from "@/app/components/ui/TenantNameText";
+import TenantBrand from "@/app/components/ui/TenantBrand";
 
 export default function MenuSheet() {
 
-  const { tenantName, items } = useSidebarMenu();
+  const { items } = useSidebarMenu();
   const { closeSheet } = useSheet();
 
   return (
     <div css={styles.container}>
       <div css={styles.brand}>
-        <TenantNameText
-          name={tenantName}
-          maxFontSize={24}
+        <TenantBrand
           minFontSize={7}
-          fontWeight={700}
+          styles={{
+            container: { justifyContent: "center" },
+            logo: { maxHeight: 56, objectPosition: "center" },
+            text: { fontSize: 24, fontWeight: 700 },
+          }}
         />
       </div>
 

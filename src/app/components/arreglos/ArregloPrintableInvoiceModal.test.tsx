@@ -7,15 +7,21 @@ import {
   createCliente,
   createVehiculo,
 } from "@/tests/factories";
+import { TenantTestProvider } from "@/tests/testUtils";
 
 const mocks = vi.hoisted(() => ({
   getClienteForVehiculo: vi.fn(),
+  fetchImageAsDataUrl: vi.fn(),
   toastSuccess: vi.fn(),
   toastError: vi.fn(),
   html2canvas: vi.fn(),
   pdfSave: vi.fn(),
   pdfAddImage: vi.fn(),
   pdfAddPage: vi.fn(),
+}));
+
+vi.mock("@/lib/tenantLogoClient", () => ({
+  fetchImageAsDataUrl: (...args: unknown[]) => mocks.fetchImageAsDataUrl(...args),
 }));
 
 vi.mock("@/clients/vehiculoClient", () => ({
@@ -86,6 +92,7 @@ describe("ArregloPrintableInvoiceModal", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     window.localStorage.clear();
+    mocks.fetchImageAsDataUrl.mockResolvedValue(null);
     mocks.html2canvas.mockResolvedValue({
       toDataURL: () => "data:image/jpeg;base64,mock",
       width: 800,
@@ -395,5 +402,97 @@ describe("ArregloPrintableInvoiceModal", () => {
     const srcDoc = iframe.getAttribute("srcdoc") || "";
     expect(srcDoc).toContain("Total Gral.");
     expect(srcDoc).toContain("Nota de prueba para observaciones");
+  });
+
+  it("incluye el logo del negocio en el comprobante cuando el tenant tiene logo_path", () => {
+    const dataConTaller = {
+      ...sampleData,
+      arreglo: {
+        ...sampleData.arreglo,
+        taller: {
+          ...sampleData.arreglo.taller,
+          id: "tal-99",
+          nombre: "Neumáticos Arturo",
+          ubicacion: "Av. Mitre 500",
+        },
+      },
+    };
+
+    render(
+      <TenantTestProvider tenantName="Neumáticos Arturo" tenantLogoPath="ten-1/tenant/arturo.png">
+        <ArregloPrintableInvoiceModal
+          open={true}
+          onClose={vi.fn()}
+          data={dataConTaller}
+          cliente={sampleCliente}
+        />
+      </TenantTestProvider>,
+    );
+
+    const iframe = screen.getByTitle("Vista previa de comprobante") as HTMLIFrameElement;
+    const srcDoc = iframe.getAttribute("srcdoc") || "";
+    expect(srcDoc).toContain('<img class="brand-logo" src="/api/tenant/logo?v=ten-1%2Ftenant%2Farturo.png"');
+    expect(srcDoc).toContain("Av. Mitre 500");
+  });
+
+  it("convierte tenantLogoUrl a data URL al abrir y reutiliza la caché sin volver a descargar", async () => {
+    mocks.fetchImageAsDataUrl.mockResolvedValueOnce("data:image/png;base64,LOADED");
+
+    const { rerender } = render(
+      <TenantTestProvider
+        tenantName="Neumáticos Arturo"
+        tenantLogoPath="ten-1/tenant/arturo-cache.png"
+      >
+        <ArregloPrintableInvoiceModal
+          open={true}
+          onClose={vi.fn()}
+          data={sampleData}
+          cliente={sampleCliente}
+        />
+      </TenantTestProvider>,
+    );
+
+    await waitFor(() => {
+      const iframe = screen.getByTitle("Vista previa de comprobante") as HTMLIFrameElement;
+      const srcDoc = iframe.getAttribute("srcdoc") || "";
+      expect(srcDoc).toContain('<img class="brand-logo" src="data:image/png;base64,LOADED"');
+    });
+    expect(mocks.fetchImageAsDataUrl).toHaveBeenCalledTimes(1);
+    expect(mocks.fetchImageAsDataUrl).toHaveBeenCalledWith(
+      "/api/tenant/logo?v=ten-1%2Ftenant%2Farturo-cache.png",
+    );
+
+    rerender(
+      <TenantTestProvider
+        tenantName="Neumáticos Arturo"
+        tenantLogoPath="ten-1/tenant/arturo-cache.png"
+      >
+        <ArregloPrintableInvoiceModal
+          open={false}
+          onClose={vi.fn()}
+          data={sampleData}
+          cliente={sampleCliente}
+        />
+      </TenantTestProvider>,
+    );
+
+    rerender(
+      <TenantTestProvider
+        tenantName="Neumáticos Arturo"
+        tenantLogoPath="ten-1/tenant/arturo-cache.png"
+      >
+        <ArregloPrintableInvoiceModal
+          open={true}
+          onClose={vi.fn()}
+          data={sampleData}
+          cliente={sampleCliente}
+        />
+      </TenantTestProvider>,
+    );
+
+    const iframe = screen.getByTitle("Vista previa de comprobante") as HTMLIFrameElement;
+    const srcDoc = iframe.getAttribute("srcdoc") || "";
+    expect(srcDoc).toContain('<img class="brand-logo" src="data:image/png;base64,LOADED"');
+    expect(mocks.fetchImageAsDataUrl).toHaveBeenCalledTimes(1);
   });
 });

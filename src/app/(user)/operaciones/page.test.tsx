@@ -19,16 +19,20 @@ vi.mock("@/app/providers/InventarioProvider", () => ({
   }),
 }));
 
-vi.mock("@/app/providers/ProductosProvider", () => ({
-  useProductos: () => ({
-    productos: [],
-    isLoading: false,
-    loadProductos: vi.fn(),
-    getProductoById: vi.fn(),
-    updateProducto: vi.fn(),
-    removeProducto: vi.fn(),
-  }),
-}));
+vi.mock("@/app/providers/ProductosProvider", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/app/providers/ProductosProvider")>();
+  return {
+    ...actual,
+    useProductos: () => ({
+      productos: [],
+      isLoading: false,
+      loadProductos: vi.fn(),
+      getProductoById: vi.fn(),
+      updateProducto: vi.fn(),
+      removeProducto: vi.fn(),
+    }),
+  };
+});
 
 vi.mock("next/navigation", () => ({
   useRouter: () => ({

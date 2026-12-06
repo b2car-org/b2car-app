@@ -15,8 +15,16 @@ vi.mock("@/app/providers/SheetProvider", () => ({
   }),
 }));
 
+const mockConfirm = vi.fn();
+vi.mock("@/app/providers/ModalMessageProvider", () => ({
+  useModalMessage: () => ({
+    confirm: mockConfirm,
+  }),
+}));
+
+const mockToast = { success: vi.fn(), error: vi.fn() };
 vi.mock("@/app/providers/ToastProvider", () => ({
-  useToast: () => ({ success: vi.fn(), error: vi.fn() }),
+  useToast: () => mockToast,
 }));
 
 const mockVehiculos = [
@@ -40,6 +48,7 @@ const mockVehiculos = [
 
 const mocks = vi.hoisted(() => ({
   fetchAll: vi.fn(),
+  remove: vi.fn(),
 }));
 
 vi.mock("@/app/providers/VehiculosProvider", () => ({
@@ -49,6 +58,7 @@ vi.mock("@/app/providers/VehiculosProvider", () => ({
     hasMore: false,
     fetchAll: mocks.fetchAll,
     create: vi.fn(),
+    remove: mocks.remove,
   }),
 }));
 
@@ -96,5 +106,21 @@ describe("VehiculosPage", () => {
 
     fireEvent.click(screen.getByTestId("vehiculos-open-create"));
     expect(screen.getByRole("dialog")).toBeInTheDocument();
+  });
+
+  it("elimina un vehículo al confirmar en el modal desde la card", async () => {
+    mockConfirm.mockResolvedValueOnce(true);
+    mocks.remove.mockResolvedValueOnce(undefined);
+
+    render(<VehiculosPage />);
+
+    const deleteButtons = screen.getAllByTestId("vehiculo-delete-btn");
+    fireEvent.click(deleteButtons[0]);
+
+    await waitFor(() => {
+      expect(mockConfirm).toHaveBeenCalledTimes(1);
+      expect(mocks.remove).toHaveBeenCalledWith("v1");
+      expect(mockToast.success).toHaveBeenCalled();
+    });
   });
 });

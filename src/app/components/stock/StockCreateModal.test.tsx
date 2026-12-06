@@ -69,6 +69,7 @@ describe("StockCreateModal", () => {
       stockActual: undefined,
       stockMinimo: undefined,
       stockMaximo: undefined,
+      ubicacion: undefined,
     });
 
     expect(toastSuccess).toHaveBeenCalledWith(expect.any(String), expect.any(String));

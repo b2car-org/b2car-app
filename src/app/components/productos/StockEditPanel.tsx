@@ -11,10 +11,11 @@ import { css } from "@emotion/react";
 import { Save, Trash, X } from "lucide-react";
 import type { StockRegistro } from "@/app/providers/ProductosProvider";
 import type { Taller } from "@/model/types";
+import type { StockDraft } from "@/app/components/productos/ProductoStockMatrix";
 
 type StockEditState = {
-  draft: StockLevels;
-  setDraft: React.Dispatch<React.SetStateAction<StockLevels>>;
+  draft: StockDraft;
+  setDraft: React.Dispatch<React.SetStateAction<StockDraft>>;
   saving: boolean;
   error: string | null;
   configured: boolean;
@@ -139,6 +140,18 @@ export default function StockEditPanel({
             style={styles.input}
           />
         </div>
+        <div css={styles.ubicacionField}>
+          <label css={styles.label}>Ubicación</label>
+          <input
+            type="text"
+            value={draft.ubicacion}
+            onChange={(e) =>
+              setDraft((prev) => ({ ...prev, ubicacion: e.target.value }))
+            }
+            placeholder="Ej: Estante A-3"
+            style={styles.input}
+          />
+        </div>
       </div>
 
       {configured ? (
@@ -237,6 +250,9 @@ const styles = {
     [`@media (max-width: ${BREAKPOINTS.sm}px)`]: {
       gridTemplateColumns: "1fr",
     },
+  }),
+  ubicacionField: css({
+    gridColumn: "1 / -1",
   }),
   label: css({
     display: "block",

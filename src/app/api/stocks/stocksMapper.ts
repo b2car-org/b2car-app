@@ -18,6 +18,7 @@ export function mapStockRow(row: StockRow): StockDTO {
         : (Number(row.cantidad) || 0) - (Number(row.cantidad_reservada) || 0),
     stock_minimo: Number(row.stock_minimo) || 0,
     stock_maximo: Number(row.stock_maximo) || 0,
+    ubicacion: row.ubicacion ?? null,
     created_at: row.created_at,
     updated_at: row.updated_at,
   };

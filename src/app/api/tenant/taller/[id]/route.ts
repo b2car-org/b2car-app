@@ -6,6 +6,8 @@ import { tallerService } from "../../tallerService";
 import type { UpdateTallerPatch, UpdateTallerResponse } from "@/clients/tenantClient";
 import { REDES_SOCIALES, normalizeRedSocial } from "@/lib/redesSociales";
 
+const MAX_POSTGRES_INTEGER = 2_147_483_647;
+
 export async function PUT(
   req: NextRequest,
   { params }: { params: Promise<{ id: string }> }
@@ -65,6 +67,25 @@ export async function PUT(
     patch.valor_hora = num;
   }
 
+  if (body.arreglos_numero_orden_inicial !== undefined) {
+    const num = Number(body.arreglos_numero_orden_inicial);
+    if (
+      !Number.isFinite(num) ||
+      !Number.isInteger(num) ||
+      num < 1 ||
+      num > MAX_POSTGRES_INTEGER
+    ) {
+      return Response.json(
+        {
+          data: null,
+          error: "El número de orden inicial debe ser un entero mayor o igual a 1",
+        } satisfies UpdateTallerResponse,
+        { status: 400 }
+      );
+    }
+    patch.arreglos_numero_orden_inicial = num;
+  }
+
   // Redes sociales: un valor vacío las borra (null); Instagram se guarda sin la @ inicial.
   for (const red of REDES_SOCIALES) {
     if (body[red] === undefined) continue;
@@ -79,12 +100,13 @@ export async function PUT(
   }
 
   const supabase = await createClient();
-  const { data, error } = await tallerService.updateTaller(supabase, id.trim(), patch);
+  const { data, error, code } = await tallerService.updateTaller(supabase, id.trim(), patch);
 
   if (error) {
+    const status = code === "22023" ? 400 : code === "42501" ? 403 : 500;
     return Response.json(
       { data: null, error } satisfies UpdateTallerResponse,
-      { status: 500 }
+      { status }
     );
   }
 

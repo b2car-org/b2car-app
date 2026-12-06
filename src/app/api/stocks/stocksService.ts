@@ -14,6 +14,7 @@ export type StockRow = {
   cantidad_disponible?: number;
   stock_minimo: number;
   stock_maximo: number;
+  ubicacion?: string | null;
   created_at: string;
   updated_at: string;
 };
@@ -97,8 +98,10 @@ export const stocksService = {
       p_cantidad_inicial: input.cantidad ?? 0,
       p_stock_minimo: input.stock_minimo ?? 0,
       p_stock_maximo: input.stock_maximo ?? 0,
+      p_ubicacion: input.ubicacion ?? null,
     });
     if (error || !stockId) return { data: null, error };
+
     return this.getById(supabase, stockId as string);
   },
 
@@ -106,7 +109,7 @@ export const stocksService = {
   async updateById(
     supabase: SupabaseClient,
     id: string,
-    patch: Partial<Pick<StockRow, "cantidad" | "stock_minimo" | "stock_maximo">>
+    patch: Partial<Pick<StockRow, "cantidad" | "stock_minimo" | "stock_maximo" | "ubicacion">>
   ): Promise<{ data: StockItemRow | null; error: ServiceError | PostgrestError | null }> {
     if (patch.cantidad !== undefined) {
       const { error: adjustError } = await supabase.rpc("rpc_ajustar_stock", {
@@ -117,9 +120,10 @@ export const stocksService = {
       if (adjustError) return { data: null, error: toServiceError(adjustError) };
     }
 
-    const limitsPatch: Partial<Pick<StockRow, "stock_minimo" | "stock_maximo">> = {};
+    const limitsPatch: Partial<Pick<StockRow, "stock_minimo" | "stock_maximo" | "ubicacion">> = {};
     if (patch.stock_minimo !== undefined) limitsPatch.stock_minimo = patch.stock_minimo;
     if (patch.stock_maximo !== undefined) limitsPatch.stock_maximo = patch.stock_maximo;
+    if (patch.ubicacion !== undefined) limitsPatch.ubicacion = patch.ubicacion;
 
     if (Object.keys(limitsPatch).length > 0) {
       const { error: updateError } = await supabase

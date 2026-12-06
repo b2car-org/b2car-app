@@ -49,6 +49,7 @@ describe("/api/stocks/[id]", () => {
         cantidad: 11,
         stock_minimo: 2,
         stock_maximo: 20,
+        ubicacion: "Estante B-2",
       }),
       error: null,
     });
@@ -56,10 +57,14 @@ describe("/api/stocks/[id]", () => {
     const req = new NextRequest("http://localhost/api/stocks/s1", {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ cantidad: 11 }),
+      body: JSON.stringify({ cantidad: 11, ubicacion: "  Estante B-2  " }),
     });
     const res = await PUT(req, { params: Promise.resolve({ id: "STK-1" }) });
     expect(res.status).toBe(200);
+    expect(stocksService.updateById).toHaveBeenCalledWith(expect.anything(), "STK-1", {
+      cantidad: 11,
+      ubicacion: "Estante B-2",
+    });
   });
 
   it("DELETE elimina y devuelve 200", async () => {

@@ -180,4 +180,50 @@ describe("PUT /api/tenant/taller/[id]", () => {
     const body = await res.json();
     expect(body.error).toBe("Error en base de datos");
   });
+
+  it("valida arreglos_numero_orden_inicial inválido en PUT", async () => {
+    const req = {
+      json: vi.fn().mockResolvedValue({ arreglos_numero_orden_inicial: 0 }),
+    } as unknown as NextRequest;
+
+    const res = await PUT(req, { params: Promise.resolve({ id: "tal-1" }) });
+    expect(res.status).toBe(400);
+    expect(tenantService.updateTaller).not.toHaveBeenCalled();
+  });
+
+  it("devuelve 400 cuando el trigger de base de datos rechaza arreglos_numero_orden_inicial (22023)", async () => {
+    vi.mocked(createClient).mockResolvedValue({} as never);
+    vi.mocked(tenantService.updateTaller).mockResolvedValue({
+      data: null,
+      error: "El número de orden inicial debe ser mayor al último arreglo generado en este taller (#42)",
+      code: "22023",
+    } as never);
+
+    const req = {
+      json: vi.fn().mockResolvedValue({ arreglos_numero_orden_inicial: 40 }),
+    } as unknown as NextRequest;
+
+    const res = await PUT(req, { params: Promise.resolve({ id: "tal-1" }) });
+    expect(res.status).toBe(400);
+    const body = await res.json();
+    expect(body.error).toContain("#42");
+  });
+
+  it("actualiza arreglos_numero_orden_inicial cuando es válido", async () => {
+    vi.mocked(createClient).mockResolvedValue({} as never);
+    vi.mocked(tenantService.updateTaller).mockResolvedValue({
+      data: { id: "tal-1", nombre: "Taller", ubicacion: "", arreglos_numero_orden_inicial: 500 },
+      error: null,
+    });
+
+    const req = {
+      json: vi.fn().mockResolvedValue({ arreglos_numero_orden_inicial: 500 }),
+    } as unknown as NextRequest;
+
+    const res = await PUT(req, { params: Promise.resolve({ id: "tal-1" }) });
+    expect(res.status).toBe(200);
+    expect(tenantService.updateTaller).toHaveBeenCalledWith(expect.anything(), "tal-1", {
+      arreglos_numero_orden_inicial: 500,
+    });
+  });
 });

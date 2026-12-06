@@ -28,6 +28,7 @@ export type StockFormFieldsValues = {
     stockActual: number;
     stockMinimo: number;
     stockMaximo: number;
+    ubicacion: string;
 };
 
 type Props = {
@@ -147,6 +148,18 @@ export default function StockFormFields({
                         onValueChange={(next) => onChange({ stockMaximo: Math.round(next) })}
                         style={styles.input}
                         placeholder="Ej: 50"
+                    />
+                </div>
+            </div>
+            <div css={styles.row}>
+                <div style={styles.fieldWide}>
+                    <label style={styles.label}>Ubicación (opcional)</label>
+                    <input
+                        type="text"
+                        value={values.ubicacion}
+                        onChange={(e) => onChange({ ubicacion: e.target.value })}
+                        style={styles.input}
+                        placeholder="Ej: Estante A-3"
                     />
                 </div>
             </div>

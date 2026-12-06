@@ -24,6 +24,7 @@ const sampleProducto: Producto = {
       stockPendiente: 10,
       stockMinimo: 5,
       stockMaximo: 50,
+      ubicacion: "Estante A-3",
       ultimaActualizacion: "01/11/2026",
       historialMovimientos: [],
     },
@@ -63,15 +64,16 @@ describe("ProductoItemCard", () => {
     render(<ProductoItemCard producto={sampleProducto} tallerId="" onClick={vi.fn()} />);
 
     // Físico: 30 + 33 = 63
-    expect(screen.getByTestId("stock-pill-fisico")).toHaveTextContent("Físico: 63");
+    expect(screen.getByTestId("stock-pill-fisico")).toHaveTextContent("FÍSICO63");
     // Disponible: 25 + 25 = 50
-    expect(screen.getByTestId("stock-pill-disponible")).toHaveTextContent("Disponible: 50");
+    expect(screen.getByTestId("stock-pill-disponible")).toHaveTextContent("DISPONIBLE50");
     // Reservado: 5 + 8 = 13
-    expect(screen.getByTestId("stock-pill-reservado")).toHaveTextContent("Reservado: 13");
-    // Pendiente: 10 + 11 = 21
-    expect(screen.getByTestId("stock-pill-pendiente")).toHaveTextContent("Pendiente: 21");
+    expect(screen.getByTestId("stock-pill-reservado")).toHaveTextContent("RESERVADO13");
+    // Pendiente: 10 + 11 = 21 (sin +)
+    expect(screen.getByTestId("stock-pill-pendiente")).toHaveTextContent("PENDIENTE21");
 
-    // Ya no se muestra el cartel de taller en la tarjeta
+    // Sin taller seleccionado no muestra ubicación ni cartel de taller
+    expect(screen.queryByTestId("producto-card-ubicacion")).not.toBeInTheDocument();
     expect(screen.queryByTestId("producto-card-taller")).not.toBeInTheDocument();
     expect(screen.queryByText("Todos los talleres")).not.toBeInTheDocument();
   });
@@ -86,20 +88,27 @@ describe("ProductoItemCard", () => {
     );
 
     expect(screen.getByTestId("stock-pill-fisico")).toHaveTextContent("63");
-    expect(screen.getByTestId("stock-pill-fisico")).not.toHaveTextContent("Físico:");
+    expect(screen.getByTestId("stock-pill-fisico")).not.toHaveTextContent("FÍSICO");
     expect(screen.getByTestId("stock-pill-disponible")).toHaveTextContent("50");
-    expect(screen.getByTestId("stock-pill-disponible")).not.toHaveTextContent("Disponible:");
+    expect(screen.getByTestId("stock-pill-disponible")).not.toHaveTextContent("DISPONIBLE");
   });
 
-  it("muestra el stock puntual del taller seleccionado sin mostrar cartel de taller", () => {
+  it("muestra el stock puntual y la ubicación del taller seleccionado sin mostrar cartel de taller", () => {
     render(<ProductoItemCard producto={sampleProducto} tallerId="taller-1" onClick={vi.fn()} />);
 
-    expect(screen.getByTestId("stock-pill-fisico")).toHaveTextContent("Físico: 30");
-    expect(screen.getByTestId("stock-pill-disponible")).toHaveTextContent("Disponible: 25");
-    expect(screen.getByTestId("stock-pill-reservado")).toHaveTextContent("Reservado: 5");
-    expect(screen.getByTestId("stock-pill-pendiente")).toHaveTextContent("Pendiente: 10");
+    expect(screen.getByTestId("stock-pill-fisico")).toHaveTextContent("FÍSICO30");
+    expect(screen.getByTestId("stock-pill-disponible")).toHaveTextContent("DISPONIBLE25");
+    expect(screen.getByTestId("stock-pill-reservado")).toHaveTextContent("RESERVADO5");
+    expect(screen.getByTestId("stock-pill-pendiente")).toHaveTextContent("PENDIENTE10");
+    expect(screen.getByTestId("producto-card-ubicacion")).toHaveTextContent("Estante A-3");
 
     expect(screen.queryByTestId("producto-card-taller")).not.toBeInTheDocument();
+  });
+
+  it("no muestra ubicación si el taller seleccionado no tiene ubicación configurada", () => {
+    render(<ProductoItemCard producto={sampleProducto} tallerId="taller-2" onClick={vi.fn()} />);
+
+    expect(screen.queryByTestId("producto-card-ubicacion")).not.toBeInTheDocument();
   });
 
   it("maneja productos sin stock mostrando 0 en todos los estados", () => {
@@ -110,10 +119,10 @@ describe("ProductoItemCard", () => {
 
     render(<ProductoItemCard producto={productoSinStock} onClick={vi.fn()} />);
 
-    expect(screen.getByTestId("stock-pill-fisico")).toHaveTextContent("Físico: 0");
-    expect(screen.getByTestId("stock-pill-disponible")).toHaveTextContent("Disponible: 0");
-    expect(screen.getByTestId("stock-pill-reservado")).toHaveTextContent("Reservado: 0");
-    expect(screen.getByTestId("stock-pill-pendiente")).toHaveTextContent("Pendiente: 0");
+    expect(screen.getByTestId("stock-pill-fisico")).toHaveTextContent("FÍSICO0");
+    expect(screen.getByTestId("stock-pill-disponible")).toHaveTextContent("DISPONIBLE0");
+    expect(screen.getByTestId("stock-pill-reservado")).toHaveTextContent("RESERVADO0");
+    expect(screen.getByTestId("stock-pill-pendiente")).toHaveTextContent("PENDIENTE0");
   });
 
   it("muestra el icono particular de estado de stock en la tarjeta", () => {

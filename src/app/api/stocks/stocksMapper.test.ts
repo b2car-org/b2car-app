@@ -15,6 +15,7 @@ describe("stocksMapper", () => {
       cantidad_pendiente: 2,
       stock_minimo: 1,
       stock_maximo: 20,
+      ubicacion: "Estante A-1",
       created_at: "2026-01-01T00:00:00Z",
       updated_at: "2026-01-02T00:00:00Z",
     };
@@ -31,6 +32,7 @@ describe("stocksMapper", () => {
       cantidad_disponible: 7, // 10 - 3
       stock_minimo: 1,
       stock_maximo: 20,
+      ubicacion: "Estante A-1",
       created_at: "2026-01-01T00:00:00Z",
       updated_at: "2026-01-02T00:00:00Z",
     });

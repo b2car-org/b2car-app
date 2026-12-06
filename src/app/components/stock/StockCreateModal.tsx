@@ -42,6 +42,7 @@ export default function StockCreateModal({
     stockActual: 0,
     stockMinimo: 0,
     stockMaximo: 0,
+    ubicacion: "",
   });
 
   useEffect(() => {
@@ -58,6 +59,7 @@ export default function StockCreateModal({
       stockActual: 0,
       stockMinimo: 0,
       stockMaximo: 0,
+      ubicacion: "",
     });
     setSubmitError(null);
     setSubmitErrorProductId(null);
@@ -111,6 +113,7 @@ export default function StockCreateModal({
         stockActual: stockActualN,
         stockMinimo: stockMinimoN,
         stockMaximo: stockMaximoN,
+        ubicacion: valuesStock.ubicacion.trim() || undefined,
       });
       if (!createdStock) {
         setSubmitError("No se pudo crear el stock");

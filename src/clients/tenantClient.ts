@@ -10,7 +10,18 @@ export interface GetTenantResponse {
   error: string | null;
 }
 
-export type UpdateTallerPatch = Partial<Pick<Taller, "nombre" | "ubicacion" | "valor_hora" | "whatsapp" | "instagram" | "facebook">>;
+export type UpdateTallerPatch = Partial<
+  Pick<
+    Taller,
+    | "nombre"
+    | "ubicacion"
+    | "valor_hora"
+    | "whatsapp"
+    | "instagram"
+    | "facebook"
+    | "arreglos_numero_orden_inicial"
+  >
+>;
 
 export interface UpdateTallerResponse {
   data: Taller | null;

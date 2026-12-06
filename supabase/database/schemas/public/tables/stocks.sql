@@ -6,6 +6,7 @@ CREATE TABLE public.stocks (
   cantidad            integer                  DEFAULT 0 NOT NULL,
   stock_minimo        integer                  DEFAULT 0 NOT NULL,
   stock_maximo        integer                  DEFAULT 0 NOT NULL,
+  ubicacion           text,
   created_at          timestamp with time zone DEFAULT now() NOT NULL,
   updated_at          timestamp with time zone DEFAULT now() NOT NULL,
   cantidad_reservada  integer                  DEFAULT 0 NOT NULL,

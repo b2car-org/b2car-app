@@ -29,6 +29,7 @@ export type StockRegistro = {
   stockPendiente?: number;
   stockMinimo: number;
   stockMaximo: number;
+  ubicacion?: string | null;
   ultimaActualizacion: string;
   historialMovimientos: StockMovement[];
 };
@@ -54,6 +55,7 @@ export type SaveProductoStockInput = {
   stockActual: number;
   stockMinimo: number;
   stockMaximo: number;
+  ubicacion?: string | null;
 };
 
 export type SaveProductoStockResult = {
@@ -183,6 +185,7 @@ export function ProductosProvider({ children }: { children: React.ReactNode }) {
         cantidad: input.stockActual,
         stock_minimo: input.stockMinimo,
         stock_maximo: input.stockMaximo,
+        ...(input.ubicacion !== undefined ? { ubicacion: input.ubicacion } : {}),
       };
       const res = input.stockId
         ? await stocksClient.update(input.stockId, payload)

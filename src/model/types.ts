@@ -241,6 +241,10 @@ export interface Taller {
   /** Usuario de Instagram sin la `@` inicial. */
   instagram?: string | null;
   facebook?: string | null;
+  /** Número de orden inicial para los arreglos del taller (mínimo 1). */
+  arreglos_numero_orden_inicial?: number;
+  /** Último número de orden registrado en arreglos para este taller. */
+  arreglos_ultimo_numero_orden?: number | null;
 }
 
 export type EstadoPagoOperacion = "PAGADO" | "PARCIAL" | "PENDIENTE";

@@ -20,6 +20,7 @@ export type StockItem = {
   stockPendiente?: number;
   stockMinimo: number;
   stockMaximo: number;
+  ubicacion?: string | null;
   costoUnitario: number;
   precioUnitario: number;
   ivaAlicuotaId?: number | null;

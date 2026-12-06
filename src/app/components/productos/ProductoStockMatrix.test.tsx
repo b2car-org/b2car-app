@@ -134,7 +134,7 @@ describe("ProductoStockMatrix", () => {
     expect(screen.getByText("Sucursal Oeste")).toBeInTheDocument();
     expect(screen.getByText("Mitre 450")).toBeInTheDocument();
     expect(screen.getByText("Pendiente de parámetros")).toBeInTheDocument();
-    expect(screen.getAllByText("—")).toHaveLength(5);
+    expect(screen.getAllByText("—")).toHaveLength(6);
     expect(
       screen.getByRole("button", { name: "Configurar stock en Sucursal Oeste" })
     ).toBeInTheDocument();
@@ -240,18 +240,24 @@ describe("ProductoStockMatrix", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Editar stock de Taller Centro" }));
 
+    const ubicacionInput = screen.getByPlaceholderText("Ej: Estante A-3");
+    fireEvent.change(ubicacionInput, { target: { value: "Estante C-2" } });
+
     const guardarBtn = screen.getByRole("button", { name: "Guardar" });
     await act(async () => {
       fireEvent.click(guardarBtn);
     });
 
-    expect(onSave).toHaveBeenCalledWith({
-      stockId: "S-1",
-      productoId: "P-1",
-      tallerId: "T-1",
-      stockActual: 5,
-      stockMinimo: 1,
-      stockMaximo: 10,
-    });
+    expect(onSave).toHaveBeenCalledWith(
+      expect.objectContaining({
+        stockId: "S-1",
+        productoId: "P-1",
+        tallerId: "T-1",
+        stockActual: 5,
+        stockMinimo: 1,
+        stockMaximo: 10,
+        ubicacion: "Estante C-2",
+      })
+    );
   });
 });

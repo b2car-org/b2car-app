@@ -25,6 +25,7 @@ const sampleProductos: Producto[] = [
         stockPendiente: 10,
         stockMinimo: 5,
         stockMaximo: 50,
+        ubicacion: "Estante A-3",
         ultimaActualizacion: "01/11/2026",
         historialMovimientos: [],
       },
@@ -38,6 +39,7 @@ const sampleProductos: Producto[] = [
         stockPendiente: 5,
         stockMinimo: 5,
         stockMaximo: 50,
+        ubicacion: "Estante A-3",
         ultimaActualizacion: "01/11/2026",
         historialMovimientos: [],
       },
@@ -72,6 +74,8 @@ describe("ProductosTable", () => {
     expect(screen.getByTestId("row-disponible-prod-1")).toHaveTextContent("25");
     expect(screen.getByTestId("row-reservado-prod-1")).toHaveTextContent("5");
     expect(screen.getByTestId("row-pendiente-prod-1")).toHaveTextContent("10");
+    expect(screen.getByTestId("row-ubicacion-prod-1")).toHaveTextContent("Estante A-3");
+    expect(screen.getByTestId("row-ubicacion-prod-2")).toHaveTextContent("—");
   });
 
   it("muestra el icono particular de estado de stock para cada producto", () => {

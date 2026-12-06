@@ -2,14 +2,13 @@
 
 import React, { useMemo } from "react";
 import Card from "@/app/components/ui/Card";
-import Badge from "@/app/components/ui/Badge";
 import { BREAKPOINTS, COLOR } from "@/theme/theme";
 import type { Producto } from "@/app/providers/ProductosProvider";
 import { formatArs } from "@/lib/format";
 import { getProductoStockBreakdown } from "@/lib/stock";
 import { getProductoStockSummary } from "@/app/hooks/productos/useProductosFilters";
 import StockStatusIcon from "@/app/components/stock/StockStatusIcon";
-import { Package, CheckCircle2, Clock, AlertCircle } from "lucide-react";
+import { AlertCircle, CheckCircle2, Clock, MapPin, Package } from "lucide-react";
 import { css } from "@emotion/react";
 
 type Props = {
@@ -33,6 +32,12 @@ export default function ProductoItemCard({
     () => getProductoStockSummary(producto, tallerId),
     [producto, tallerId]
   );
+  const tallerUbicacion = useMemo(() => {
+    if (!tallerId) return null;
+    const match = (producto.stocks ?? []).find((s) => s.tallerId === tallerId);
+    const clean = match?.ubicacion?.trim();
+    return clean ? clean : null;
+  }, [producto.stocks, tallerId]);
 
   const categorias = producto.categorias ?? [];
   const categoriaText = categorias.join(", ");
@@ -66,6 +71,16 @@ export default function ProductoItemCard({
                   </span>
                 </span>
               ) : null}
+              {tallerUbicacion ? (
+                <span
+                  style={styles.ubicacionInline}
+                  data-testid="producto-card-ubicacion"
+                  title={tallerUbicacion}
+                >
+                  <MapPin size={12} style={styles.ubicacionIcon} />
+                  <span style={styles.ubicacionText}>{tallerUbicacion}</span>
+                </span>
+              ) : null}
             </div>
           </div>
         </div>
@@ -83,58 +98,36 @@ export default function ProductoItemCard({
       <div style={styles.divider} />
 
       <div style={styles.bottomSection}>
-        <div style={styles.pillsContainer}>
-          <Badge
-            variant="outline"
-            color="neutral"
-            icon={<Package size={14} color={COLOR.STOCK.FISICO.TEXT} />}
-            title="Físico"
-            value={stockCounts.fisico}
-            valueStyle={styles.pillValueFisico}
-            hideTitleOn="tablet"
-            showTitle={showStockTitles}
-            style={styles.pill}
-            dataTestId="stock-pill-fisico"
-          />
+        <div style={styles.metricsRow}>
+          <div style={styles.metricItem} data-testid="stock-pill-fisico" title={`Físico: ${stockCounts.fisico}`}>
+            <Package size={14} color={COLOR.STOCK.FISICO.TEXT} />
+            {showStockTitles !== false && <span css={styles.metricLabel}>FÍSICO</span>}
+            <span style={styles.pillValueFisico}>{stockCounts.fisico}</span>
+          </div>
 
-          <Badge
-            variant="outline"
-            color="neutral"
-            icon={<CheckCircle2 size={14} color={COLOR.STOCK.DISPONIBLE.TEXT} />}
-            title="Disponible"
-            value={stockCounts.disponible}
-            valueStyle={styles.pillValueDisponible}
-            hideTitleOn="tablet"
-            showTitle={showStockTitles}
-            style={styles.pill}
-            dataTestId="stock-pill-disponible"
-          />
+          <span style={styles.metricSeparator} aria-hidden="true" />
 
-          <Badge
-            variant="outline"
-            color="neutral"
-            icon={<AlertCircle size={14} color={COLOR.STOCK.RESERVADO.TEXT} />}
-            title="Reservado"
-            value={stockCounts.reservado}
-            valueStyle={styles.pillValueReservado}
-            hideTitleOn="tablet"
-            showTitle={showStockTitles}
-            style={styles.pill}
-            dataTestId="stock-pill-reservado"
-          />
+          <div style={styles.metricItem} data-testid="stock-pill-disponible" title={`Disponible: ${stockCounts.disponible}`}>
+            <CheckCircle2 size={14} color={COLOR.STOCK.DISPONIBLE.TEXT} />
+            {showStockTitles !== false && <span css={styles.metricLabel}>DISPONIBLE</span>}
+            <span style={styles.pillValueDisponible}>{stockCounts.disponible}</span>
+          </div>
 
-          <Badge
-            variant="outline"
-            color="neutral"
-            icon={<Clock size={14} color={COLOR.STOCK.PENDIENTE.TEXT} />}
-            title="Pendiente"
-            value={stockCounts.pendiente}
-            valueStyle={styles.pillValuePendiente}
-            hideTitleOn="tablet"
-            showTitle={showStockTitles}
-            style={styles.pill}
-            dataTestId="stock-pill-pendiente"
-          />
+          <span style={styles.metricSeparator} aria-hidden="true" />
+
+          <div style={styles.metricItem} data-testid="stock-pill-reservado" title={`Reservado: ${stockCounts.reservado}`}>
+            <AlertCircle size={14} color={COLOR.STOCK.RESERVADO.TEXT} />
+            {showStockTitles !== false && <span css={styles.metricLabel}>RESERVADO</span>}
+            <span style={styles.pillValueReservado}>{stockCounts.reservado}</span>
+          </div>
+
+          <span style={styles.metricSeparator} aria-hidden="true" />
+
+          <div style={styles.metricItem} data-testid="stock-pill-pendiente" title={`Pendiente: ${stockCounts.pendiente}`}>
+            <Clock size={14} color={COLOR.STOCK.PENDIENTE.TEXT} />
+            {showStockTitles !== false && <span css={styles.metricLabel}>PENDIENTE</span>}
+            <span style={styles.pillValuePendiente}>{stockCounts.pendiente}</span>
+          </div>
         </div>
       </div>
     </Card>
@@ -181,9 +174,12 @@ const styles = {
   subtitle: {
     fontSize: 13,
     color: COLOR.TEXT.SECONDARY,
-    overflow: "hidden",
-    textOverflow: "ellipsis",
-    whiteSpace: "nowrap" as const,
+    display: "flex",
+    flexWrap: "wrap" as const,
+    alignItems: "center",
+    columnGap: 6,
+    rowGap: 2,
+    minWidth: 0,
   },
   codigo: {
     fontWeight: 700,
@@ -232,42 +228,79 @@ const styles = {
     width: "100%",
   },
   bottomSection: {
-    padding: "6px 12px",
+    padding: "8px 16px",
     display: "flex",
     flexDirection: "row" as const,
     alignItems: "center",
-    gap: 8,
+    justifyContent: "space-between",
+    gap: 12,
     flexWrap: "wrap" as const,
     backgroundColor: COLOR.BACKGROUND.SECONDARY,
   },
-  pillsContainer: {
+  metricsRow: {
     display: "flex",
     flexWrap: "wrap" as const,
     alignItems: "center",
-    gap: 8,
+    gap: 10,
   },
-  pill: {
-    border: `1px solid ${COLOR.BORDER.SUBTLE}`,
-    backgroundColor: COLOR.BACKGROUND.SECONDARY,
-    color: COLOR.TEXT.SECONDARY,
-    padding: "3px 10px",
+  metricItem: {
+    display: "inline-flex",
+    alignItems: "center",
+    gap: 6,
     fontSize: 12,
-    fontWeight: 400,
+    lineHeight: 1.2,
+  },
+  metricLabel: css({
+    fontSize: 10,
+    fontWeight: 600,
+    letterSpacing: "0.04em",
+    color: COLOR.TEXT.SECONDARY,
+    [`@media (max-width: ${BREAKPOINTS.md}px)`]: {
+      display: "none",
+    },
+  }),
+  metricSeparator: {
+    width: 1,
+    height: 14,
+    backgroundColor: COLOR.BORDER.SUBTLE,
+    display: "inline-block",
+  },
+  ubicacionInline: {
+    display: "inline-flex",
+    alignItems: "center",
+    gap: 4,
+    fontSize: 12,
+    color: COLOR.TEXT.SECONDARY,
+    maxWidth: "100%",
+    minWidth: 0,
+  },
+  ubicacionIcon: {
+    color: COLOR.TEXT.SECONDARY,
+    flexShrink: 0,
+  },
+  ubicacionText: {
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+    whiteSpace: "nowrap" as const,
   },
   pillValueFisico: {
     fontWeight: 700,
+    fontSize: 12,
     color: COLOR.STOCK.FISICO.TEXT,
   },
   pillValueDisponible: {
     fontWeight: 700,
+    fontSize: 12,
     color: COLOR.STOCK.DISPONIBLE.TEXT,
   },
   pillValueReservado: {
     fontWeight: 700,
+    fontSize: 12,
     color: COLOR.STOCK.RESERVADO.TEXT,
   },
   pillValuePendiente: {
     fontWeight: 700,
+    fontSize: 12,
     color: COLOR.STOCK.PENDIENTE.TEXT,
   },
 } as const;

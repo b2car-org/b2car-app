@@ -11,6 +11,7 @@ export type UpsertStockRequest = {
   cantidad?: number;
   stock_minimo?: number;
   stock_maximo?: number;
+  ubicacion?: string | null;
 };
 
 export type UpsertStockResponse = {
@@ -27,6 +28,7 @@ export type UpdateStockRequest = Partial<{
   cantidad: number;
   stock_minimo: number;
   stock_maximo: number;
+  ubicacion: string | null;
 }>;
 
 export type UpdateStockResponse = {

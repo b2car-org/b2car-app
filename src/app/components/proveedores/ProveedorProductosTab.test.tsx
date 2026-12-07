@@ -1,6 +1,6 @@
 import React from "react";
-import { describe, it, expect, vi, beforeEach } from "vitest";
-import { screen, fireEvent, waitFor } from "@testing-library/react";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { act, screen, fireEvent, waitFor, within } from "@testing-library/react";
 import { renderWithProviders as render } from "@/tests/testUtils";
 import ProveedorProductosTab from "./ProveedorProductosTab";
 import { proveedoresClient } from "@/clients/proveedores/proveedoresClient";
@@ -66,6 +66,11 @@ describe("ProveedorProductosTab", () => {
     vi.clearAllMocks();
   });
 
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
   it("renderiza la tabla con columnas del mockup y productos vinculados", async () => {
     vi.mocked(proveedoresClient.getProductos).mockResolvedValue({
       data: mockProductos,
@@ -95,6 +100,20 @@ describe("ProveedorProductosTab", () => {
     expect(screen.queryByText("ÚLTIMA COMPRA")).not.toBeInTheDocument();
     expect(screen.queryByText("ENTREGA")).not.toBeInTheDocument();
     expect(screen.getByText("ACCIÓN")).toBeInTheDocument();
+    const descargar = screen.getByRole("button", { name: "Descargar listado" });
+    const importar = screen.getByRole("button", { name: "Importar listado" });
+    expect(descargar.nextElementSibling).toBe(importar);
+    expect(descargar).toHaveTextContent(/^$/);
+    expect(importar).toHaveTextContent(/^$/);
+    const clickDescarga = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    fireEvent.click(descargar);
+    expect(clickDescarga).toHaveBeenCalledOnce();
+    expect(clickDescarga.mock.contexts[0]).toHaveAttribute("href", "/api/catalogo-productos?proveedorId=prov-1");
+    expect(clickDescarga.mock.contexts[0]).toHaveAttribute("download");
+    fireEvent.click(importar);
+    const importador = screen.getByRole("dialog", { name: "Importar listado de B2CAR" });
+    expect(within(importador).queryByRole("link", { name: "Descargar listado" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Cerrar" }));
 
     // Valores calculados
     expect(screen.getByText(/\+73% margen/)).toBeInTheDocument();
@@ -109,33 +128,110 @@ describe("ProveedorProductosTab", () => {
     expect(onComprar).toHaveBeenCalledWith("prod-1", "Filtro de Aceite Blindado PH6017A");
   });
 
-  it("filtra productos al escribir en la barra de búsqueda unificada", async () => {
+  it("muestra guion y no calcula margen ni venta cuando el producto no tiene precio de venta", async () => {
     vi.mocked(proveedoresClient.getProductos).mockResolvedValue({
-      data: mockProductos,
+      data: [{ ...mockProductos[0], producto_precio_venta: undefined }],
       error: null,
     });
 
-    render(
-      <ProveedorProductosTab
-        proveedorId="prov-1"
-        proveedorNombre="B2CAR"
-      />
-    );
+    render(<ProveedorProductosTab proveedorId="prov-1" proveedorNombre="B2CAR" />);
 
     await waitFor(() => {
       expect(screen.getByText("Filtro de Aceite Blindado PH6017A")).toBeInTheDocument();
-      expect(screen.getByText("Kit Correa de Distribución")).toBeInTheDocument();
     });
 
+    // Costo 2200 con 70% de margen por defecto daría 3.740: no debe aparecer
+    expect(screen.queryByText(/3\.?740/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/margen/)).not.toBeInTheDocument();
+    expect(screen.getAllByText("—")).toHaveLength(1);
+  });
+
+  it("espera el debounce y muestra los resultados del servidor desde la primera página", async () => {
+    vi.useFakeTimers();
+    const getProductos = vi.mocked(proveedoresClient.getProductos);
+    getProductos
+      .mockResolvedValueOnce({ data: [mockProductos[0]], error: null })
+      .mockResolvedValueOnce({ data: [mockProductos[1]], error: null })
+      .mockResolvedValueOnce({ data: [], error: null });
+
+    render(<ProveedorProductosTab proveedorId="prov-1" proveedorNombre="B2CAR" />);
+    await act(async () => {});
+    expect(screen.getByText(mockProductos[0].producto_nombre)).toBeInTheDocument();
+
     const searchInput = screen.getByTestId("proveedor-productos-search");
+    fireEvent.change(searchInput, { target: { value: "90" } });
+    act(() => vi.advanceTimersByTime(200));
+    fireEvent.change(searchInput, { target: { value: "  9007 " } });
+    act(() => vi.advanceTimersByTime(249));
+    expect(getProductos).toHaveBeenCalledTimes(1);
+
+    await act(() => vi.advanceTimersByTimeAsync(1));
+    expect(getProductos).toHaveBeenLastCalledWith("prov-1", expect.objectContaining({ search: "9007", page: 1, pageSize: 50 }));
+    expect(screen.getByText(mockProductos[1].producto_nombre)).toBeInTheDocument();
+    expect(screen.queryByText(mockProductos[0].producto_nombre)).not.toBeInTheDocument();
+
+    fireEvent.change(searchInput, { target: { value: "sin coincidencias" } });
+    await act(() => vi.advanceTimersByTimeAsync(250));
+    expect(screen.getByText("No se encontraron productos para esta búsqueda.")).toBeInTheDocument();
+    expect(searchInput).toBeInTheDocument();
+  });
+
+  it("agrega al hacer scroll la siguiente página de la búsqueda activa", async () => {
+    vi.useFakeTimers();
+    const intersect = { current: () => {} };
+    vi.stubGlobal("IntersectionObserver", class {
+      constructor(callback: IntersectionObserverCallback) {
+        intersect.current = () => callback([{ isIntersecting: true } as IntersectionObserverEntry], this as unknown as IntersectionObserver);
+      }
+      observe() {}
+      disconnect() {}
+    });
+    const getProductos = vi.mocked(proveedoresClient.getProductos);
+    getProductos
+      .mockResolvedValueOnce({ data: [], error: null })
+      .mockResolvedValueOnce({ data: [mockProductos[0]], page: { hasMore: true }, error: null })
+      .mockResolvedValueOnce({ data: [mockProductos[1]], page: { hasMore: false }, error: null });
+
+    render(<ProveedorProductosTab proveedorId="prov-1" proveedorNombre="B2CAR" />);
+    await act(async () => {});
+    fireEvent.change(screen.getByTestId("proveedor-productos-search"), { target: { value: "abc" } });
+    await act(() => vi.advanceTimersByTimeAsync(250));
+    expect(screen.getByTestId("scroll-page-sentinel")).toBeInTheDocument();
+
+    await act(async () => {
+      intersect.current();
+      intersect.current();
+    });
+    expect(getProductos).toHaveBeenCalledTimes(3);
+    expect(getProductos).toHaveBeenLastCalledWith("prov-1", expect.objectContaining({ search: "abc", page: 2 }));
+    expect(screen.getByText(mockProductos[0].producto_nombre)).toBeInTheDocument();
+    expect(screen.getByText(mockProductos[1].producto_nombre)).toBeInTheDocument();
+    expect(screen.queryByTestId("scroll-page-sentinel")).not.toBeInTheDocument();
+  });
+
+  it("descarta una búsqueda pendiente al limpiar el input", async () => {
+    vi.useFakeTimers();
+    const getProductos = vi.mocked(proveedoresClient.getProductos);
+    const pending = Promise.withResolvers<Awaited<ReturnType<typeof proveedoresClient.getProductos>>>();
+    getProductos
+      .mockResolvedValueOnce({ data: [mockProductos[0]], error: null })
+      .mockReturnValueOnce(pending.promise)
+      .mockResolvedValueOnce({ data: [mockProductos[0]], error: null });
+
+    render(<ProveedorProductosTab proveedorId="prov-1" proveedorNombre="B2CAR" />);
+    const searchInput = screen.getByTestId("proveedor-productos-search");
+    await act(async () => {});
     fireEvent.change(searchInput, { target: { value: "correa" } });
+    await act(() => vi.advanceTimersByTimeAsync(250));
+    const previousSignal = getProductos.mock.calls[1][1]?.signal;
 
-    expect(screen.getByText("Kit Correa de Distribución")).toBeInTheDocument();
-    expect(screen.queryByText("Filtro de Aceite Blindado PH6017A")).not.toBeInTheDocument();
-
-    fireEvent.change(searchInput, { target: { value: "FLT-6017" } });
-    expect(screen.getByText("Filtro de Aceite Blindado PH6017A")).toBeInTheDocument();
-    expect(screen.queryByText("Kit Correa de Distribución")).not.toBeInTheDocument();
+    fireEvent.change(searchInput, { target: { value: "" } });
+    expect(previousSignal?.aborted).toBe(true);
+    await act(() => vi.advanceTimersByTimeAsync(250));
+    expect(getProductos).toHaveBeenLastCalledWith("prov-1", expect.objectContaining({ search: "", page: 1 }));
+    await act(async () => pending.resolve({ data: [mockProductos[1]], error: null }));
+    expect(screen.getByText(mockProductos[0].producto_nombre)).toBeInTheDocument();
+    expect(screen.queryByText(mockProductos[1].producto_nombre)).not.toBeInTheDocument();
   });
 
   it("permite cambiar a la vista de tarjetas con el toggle y ejecutar acciones", async () => {

@@ -5,6 +5,7 @@ import type { ProductoProveedorDTO } from "@/model/dtos";
 import {
 	type ActualizarProductoProveedorPayload,
 	type AsociarProductoProveedorPayload,
+	type ListarProductosProveedorOptions,
 	type ProductosProveedoresRepository,
 	supabaseProductosProveedoresRepository,
 } from "./productosProveedoresRepository";
@@ -29,12 +30,13 @@ export function createProductosProveedoresService(
 	return {
 		async listarPorProveedor(
 			supabase: SupabaseClient,
-			proveedorId: string
-		): Promise<{ data: ProductoProveedorDTO[]; error: ServiceError | PostgrestError | null }> {
+			proveedorId: string,
+			options?: ListarProductosProveedorOptions
+		): ReturnType<ProductosProveedoresRepository["listarPorProveedor"]> {
 			if (!isValidUuid(proveedorId)) {
 				return { data: [], error: ServiceError.Validation };
 			}
-			return repository.listarPorProveedor(supabase, proveedorId);
+			return repository.listarPorProveedor(supabase, proveedorId, options);
 		},
 
 		async listarPorProducto(

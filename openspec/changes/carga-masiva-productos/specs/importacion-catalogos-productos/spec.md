@@ -7,7 +7,17 @@ Permitir mantener el catálogo de una empresa y sus listas de proveedores desde 
 ## ADDED Requirements
 
 ### Requirement: Acceso y descarga según el catálogo
-El sistema SHALL ofrecer el importador general en el listado de proveedores, con descarga del catálogo general, y acciones de descarga e importación en la pestaña Productos de cada proveedor. El modal SHALL indicar si la carga corresponde al catálogo general o identificar al proveedor seleccionado.
+El sistema SHALL ofrecer el importador general en Catálogo de Productos y las acciones del proveedor en la pestaña Productos de su ficha. El modal SHALL indicar si la carga corresponde al catálogo general o identificar al proveedor seleccionado.
+
+#### Scenario: Abrir el importador general
+- **WHEN** el usuario está en Catálogo de Productos
+- **THEN** puede abrir el importador con el ícono de subir junto a la descarga de inventario
+- **AND** el modal ofrece la descarga editable del catálogo general
+
+#### Scenario: Gestionar el listado de un proveedor
+- **WHEN** el usuario está en la pestaña Productos de la ficha de un proveedor
+- **THEN** ve los íconos contiguos para descargar e importar el listado de ese proveedor
+- **AND** la descarga se ofrece en la barra de la pestaña
 
 #### Scenario: Descargar el catálogo general editable
 - **WHEN** el usuario descarga el catálogo general
@@ -18,7 +28,7 @@ El sistema SHALL ofrecer el importador general en el listado de proveedores, con
 - **THEN** obtiene un `.xlsx` con sus productos vinculados y columnas `Código`, `Nombre`, `Código del Proveedor` y `Precio Compra`, sin `Precio Venta`
 
 ### Requirement: Mapeo editable de columnas
-El importador SHALL leer encabezados exclusivamente de la primera fila de cada hoja seleccionada de un `.xlsx`. SHALL mostrar los campos aplicables al contexto con un selector por campo que incluya todas las columnas y `No importar`. SHALL usar coincidencias exactas normalizadas y expresiones regulares por campo para sugerir asignaciones sin impedir la edición manual.
+El importador SHALL leer encabezados exclusivamente de la primera fila de cada hoja seleccionada de un `.xlsx`. SHALL mostrar los campos aplicables al contexto con un selector por campo que incluya únicamente las columnas con encabezado y `No importar`. SHALL permitir que una misma columna se asigne a varios campos. SHALL usar coincidencias exactas normalizadas y expresiones regulares por campo para sugerir asignaciones sin impedir la edición manual.
 
 #### Scenario: Encabezados fuera de la primera fila
 - **WHEN** la primera fila contiene títulos o notas en lugar de los encabezados requeridos
@@ -32,22 +42,40 @@ El importador SHALL leer encabezados exclusivamente de la primera fila de cada h
 #### Scenario: Corregir o resolver una asignación ambigua
 - **WHEN** no hay coincidencia clara o compiten columnas con la misma prioridad
 - **THEN** el campo queda sin preseleccionar y el usuario puede elegirlo por letra, encabezado y valor de ejemplo si existe
-- **AND** una misma columna no puede quedar asignada a dos campos
+
+#### Scenario: Reutilizar una columna con encabezado
+- **WHEN** el usuario asigna una columna a un campo y abre el selector de otro campo
+- **THEN** la columna asignada sigue disponible y las columnas sin encabezado no aparecen
+- **AND** si asigna la misma columna a varios campos, cada campo recibe el valor de esa celda según su propia validación
 
 ### Requirement: Vista previa y confirmación
-El sistema SHALL validar la carga en una vista previa sin modificar el catálogo ni los vínculos y mostrar altas, cambios, vínculos, filas sin cambios y errores por hoja y fila. SHALL mostrar el valor actual y el nuevo de costos o precios a cambiar. SHALL permitir volver al mapeo sin volver a subir el archivo y requerir confirmación antes de guardar.
+El sistema SHALL validar la carga en una vista previa sin modificar el catálogo ni los vínculos y mostrar altas, cambios, vínculos, filas sin cambios y errores por hoja y fila. SHALL mostrar el valor actual y el nuevo de costos o precios a cambiar. SHALL permitir volver al mapeo sin volver a subir el archivo y requerir confirmación antes de guardar. SHALL paginar las filas de a 10 y permitir buscar en todas ellas y filtrarlas por todas las filas, actualizaciones, productos nuevos, vínculos nuevos (solo para un proveedor), sin cambios y con errores.
+
+#### Scenario: Filas con error en la vista previa
+- **WHEN** la vista previa contiene filas con error y otras válidas
+- **THEN** el sistema avisa cuántas filas se ignorarán al confirmar y que el resto se importará igual
+- **AND** el usuario puede confirmar sin corregirlas, o volver al mapeo o reemplazar el archivo para corregirlas
+
+#### Scenario: Todas las filas tienen error
+- **WHEN** ninguna fila de la vista previa es válida
+- **THEN** el sistema informa que no hay nada para importar y no permite confirmar
 
 #### Scenario: Revisar y confirmar la carga
 - **WHEN** el usuario completa el mapeo
 - **THEN** ve los resultados previstos y puede corregir el mapeo antes de que se guarde ningún cambio
-- **AND** al confirmar se muestra el resumen del lote guardado o el error que impidió aplicarlo, con hoja y fila cuando corresponda
+- **AND** al confirmar se muestra que el lote se guardó o el error que impidió aplicarlo, con hoja y fila cuando corresponda
 
 #### Scenario: Dato cambiado mientras se revisaba
 - **WHEN** un dato relevante cambia entre la vista previa y la confirmación
 - **THEN** el sistema informa la diferencia, rechaza el lote completo y pide revisar el dato actualizado
 
 ### Requirement: Confirmación atómica del lote
-Al confirmar, el cliente SHALL enviar todas las filas normalizadas del lote y una clave de idempotencia en un único request a la API. La API SHALL aplicar el lote mediante una única RPC nueva que revalide los datos revisados y ejecute todas las altas, actualizaciones y cambios de vínculos en una sola transacción de PostgreSQL. Cualquier error de validación o persistencia SHALL impedir que quede guardado algún cambio del lote.
+Al confirmar, el cliente SHALL enviar todas las filas normalizadas del lote y una clave de idempotencia en un único request a la API. La API SHALL aplicar el lote mediante una única RPC nueva que revalide los datos revisados y ejecute todas las altas, actualizaciones y cambios de vínculos en una sola transacción de PostgreSQL. Las filas con error de validación SHALL omitirse sin guardar cambios y el resto del lote SHALL aplicarse. La RPC SHALL exigir una nueva revisión si una fila revisada como válida pasó a tener error o una fila revisada con error dejó de tenerlo. Cualquier error de persistencia SHALL impedir que quede guardado algún cambio del lote.
+
+#### Scenario: Lote con filas válidas y filas con error
+- **WHEN** el lote confirmado contiene una fila con error y otra con un cambio válido
+- **THEN** se guarda el cambio de la fila válida
+- **AND** la fila con error no crea ni modifica ningún dato
 
 #### Scenario: Falla una escritura después de aplicar cambios previos
 - **WHEN** la RPC crea un producto y actualiza un precio existente, y luego falla el alta de un vínculo del mismo lote
@@ -104,7 +132,7 @@ El importador SHALL presentar un único campo `Precio Compra`. En el catálogo g
 - **THEN** cambia el costo de ese producto en A, pero no el costo general ni el costo registrado para B
 
 ### Requirement: Conversión de costos a pesos
-Al mapear `Precio Compra`, el sistema SHALL ofrecer ARS o USD con ARS por defecto. Para USD SHALL mostrar una cotización editable y precargar `venta` del endpoint `GET https://dolarapi.com/v1/dolares/blue`, con fuente y fecha informada si está disponible. SHALL guardar costos en ARS usando la cotización positiva revisada en la vista previa, sin consultar de nuevo al confirmar.
+Al mapear `Precio Compra`, el sistema SHALL ofrecer ARS o USD con ARS por defecto. Para USD SHALL mostrar una cotización editable y precargar `venta` del endpoint `GET https://dolarapi.com/v1/dolares/blue`. SHALL guardar costos en ARS usando la cotización positiva revisada en la vista previa, sin consultar de nuevo al confirmar.
 
 #### Scenario: Precargar el blue vendedor
 - **WHEN** se selecciona USD y DolarApi devuelve `compra: 1640` y `venta: 1660`

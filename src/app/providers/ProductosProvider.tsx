@@ -45,7 +45,11 @@ export type Producto = {
   stocks: StockRegistro[];
 };
 
-export type CreateProductoInput = Omit<Producto, "id" | "talleresConStock" | "showInStock" | "stocks"> & { id?: string };
+export type CreateProductoInput = Omit<Producto, "id" | "talleresConStock" | "showInStock" | "stocks"> & {
+  id?: string;
+  marca?: string;
+  modelo?: string;
+};
 export type UpdateProductoInput = Partial<Omit<Producto, "id" | "talleresConStock" | "showInStock" | "stocks">>;
 export type SaveProductoStockInput = {
   stockId?: string;
@@ -137,6 +141,8 @@ export function ProductosProvider({ children }: { children: React.ReactNode }) {
       const res = await productosClient.create({
         codigo: input.codigo.trim(),
         nombre: input.nombre.trim(),
+        marca: input.marca?.trim() || undefined,
+        modelo: input.modelo?.trim() || undefined,
         precio_unitario: input.precioUnitario ?? 0,
         costo_unitario: input.costoUnitario ?? 0,
         categorias: input.categorias ?? [],

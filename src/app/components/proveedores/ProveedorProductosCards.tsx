@@ -26,9 +26,7 @@ export default function ProveedorProductosCards({
 		<div css={styles.cardsList}>
 			{productos.map((item) => {
 				const costo = item.costo_referencia || 0;
-				const venta =
-					item.producto_precio_venta ||
-					(costo > 0 ? Math.round(costo * 1.7) : 0);
+				const venta = item.producto_precio_venta || 0;
 				const margen =
 					costo > 0 && venta > costo
 						? Math.round(((venta - costo) / costo) * 100)

@@ -3,10 +3,10 @@
 import React, { useState } from "react";
 import SearchBar from "@/app/components/ui/SearchBar";
 import Button from "@/app/components/ui/Button";
-import IconButton from "@/app/components/ui/IconButton";
 import DropdownMultiSelect from "@/app/components/ui/DropdownMultiSelect";
 import Toggle from "@/app/components/ui/Toggle";
-import { Download, LoaderCircle, PlusIcon } from "lucide-react";
+import CatalogoExcelAcciones from "./CatalogoExcelAcciones";
+import { PlusIcon } from "lucide-react";
 import { BREAKPOINTS, COLOR } from "@/theme/theme";
 import { css } from "@emotion/react";
 import { productosClient } from "@/clients/productosClient";
@@ -20,6 +20,7 @@ type Props = {
   onCategoriasChange: (categorias: string[]) => void;
   showEsporadicos: boolean;
   onShowEsporadicosChange: (checked: boolean) => void;
+  onImportCatalogClick?: () => void;
   onNewProductClick?: () => void;
 };
 
@@ -31,6 +32,7 @@ export default function ProductosToolbar({
   onCategoriasChange,
   showEsporadicos,
   onShowEsporadicosChange,
+  onImportCatalogClick,
   onNewProductClick,
 }: Props) {
   const toast = useToast();
@@ -85,15 +87,13 @@ export default function ProductosToolbar({
           </label>
 
           <div css={styles.actionButtons}>
-            <IconButton
-              icon={isExporting ? <LoaderCircle className="animate-spin" size={20} /> : <Download size={20} />}
-              title="Descargar inventario en Excel"
-              ariaLabel="Descargar inventario en Excel"
-              onClick={handleExportStock}
-              disabled={isExporting}
-              style={styles.exportButton}
-              hoverColor={COLOR.TEXT.PRIMARY}
-              data-testid="productos-export-excel-btn"
+            <CatalogoExcelAcciones
+              tituloDescarga="Descargar inventario en Excel"
+              tituloImportacion="Importar catálogo general"
+              onDescargar={handleExportStock}
+              onImportar={onImportCatalogClick}
+              descargando={isExporting}
+              descargaTestId="productos-export-excel-btn"
             />
 
             <Button
@@ -173,15 +173,6 @@ const styles = {
     userSelect: "none",
     flexShrink: 0,
   }),
-  exportButton: {
-    height: 40,
-    width: 40,
-    minWidth: 40,
-    borderRadius: 8,
-    border: `1px solid ${COLOR.BORDER.SUBTLE}`,
-    background: COLOR.BACKGROUND.SUBTLE,
-    flexShrink: 0,
-  },
   newButton: {
     height: 40,
     whiteSpace: "nowrap" as const,

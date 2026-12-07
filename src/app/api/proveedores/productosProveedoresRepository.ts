@@ -1,6 +1,15 @@
 import type { PostgrestError, SupabaseClient } from "@supabase/supabase-js";
 import { ServiceError, toServiceError } from "@/app/api/serviceError";
+import { calculatePaginationRange, sliceWithHasMore, type NormalizedPagination } from "@/lib/pagination";
 import type { ProductoProveedorDTO } from "@/model/dtos";
+
+export type ListarProductosProveedorOptions = NormalizedPagination & { search?: string };
+
+type ListarProductosProveedorResult = {
+	data: ProductoProveedorDTO[];
+	page?: { hasMore: boolean };
+	error: ServiceError | PostgrestError | null;
+};
 
 export type AsociarProductoProveedorPayload = {
 	proveedor_id: string;
@@ -19,8 +28,9 @@ export type ActualizarProductoProveedorPayload = {
 export interface ProductosProveedoresRepository {
 	listarPorProveedor(
 		supabase: SupabaseClient,
-		proveedorId: string
-	): Promise<{ data: ProductoProveedorDTO[]; error: ServiceError | PostgrestError | null }>;
+		proveedorId: string,
+		options?: ListarProductosProveedorOptions
+	): Promise<ListarProductosProveedorResult>;
 
 	listarPorProducto(
 		supabase: SupabaseClient,
@@ -85,14 +95,35 @@ function mapRowToDTO(row: Record<string, unknown>): ProductoProveedorDTO {
 }
 
 export const supabaseProductosProveedoresRepository: ProductosProveedoresRepository = {
-	async listarPorProveedor(supabase: SupabaseClient, proveedorId: string) {
-		const { data, error } = await supabase
+	async listarPorProveedor(supabase, proveedorId, options) {
+		const search = options?.search;
+		const fields = "*, productos(id, codigo, nombre, marca, modelo, precio_unitario, costo_unitario, categorias, stocks(cantidad))";
+		let query = supabase
 			.from("productos_proveedores")
-			.select("*, productos(id, codigo, nombre, marca, modelo, precio_unitario, costo_unitario, categorias, stocks(cantidad))")
+			.select(search ? `${fields}, coincidencia:productos()` : fields)
 			.eq("proveedor_id", proveedorId)
-			.order("created_at", { ascending: false });
+			.order("created_at", { ascending: false })
+			.order("id", { ascending: false });
 
+		if (search) {
+			// Buscamos texto literal y escapamos por separado el patrón y la sintaxis de PostgREST.
+			const literal = search.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+			const pattern = `"${literal.replace(/["\\]/g, "\\$&")}"`;
+			query = query
+				.or(`nombre.imatch.${pattern},codigo.imatch.${pattern}`, { referencedTable: "coincidencia" })
+				.or(`codigo_proveedor.imatch.${pattern},coincidencia.not.is.null`);
+		}
+		if (options) {
+			const { from, to } = calculatePaginationRange(options.page, options.pageSize);
+			query = query.range(from, to + 1);
+		}
+
+		const { data, error } = await query.overrideTypes<Record<string, unknown>[], { merge: false }>();
 		if (error) return { data: [], error: toServiceError(error) ?? error };
+		if (options) {
+			const { items, hasMore } = sliceWithHasMore(data ?? [], options.pageSize);
+			return { data: items.map(mapRowToDTO), page: { hasMore }, error: null };
+		}
 		return { data: (data ?? []).map(mapRowToDTO), error: null };
 	},
 

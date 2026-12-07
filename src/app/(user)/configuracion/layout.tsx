@@ -5,9 +5,9 @@ import { usePathname } from "next/navigation";
 import { Building2, FileText, IdCard, ReceiptText, Tags } from "lucide-react";
 import { css } from "@emotion/react";
 import ScreenHeader from "@/app/components/ui/ScreenHeader";
+import { tabNavStyles } from "@/app/components/ui/tabNavStyles";
 import { useTenant } from "@/app/providers/TenantProvider";
 import { Permission } from "@/lib/permissions";
-import { COLOR } from "@/theme/theme";
 import { ROUTES } from "@/routing/routes";
 
 type ConfigurationTab = {
@@ -63,7 +63,7 @@ export default function ConfiguracionLayout({
   return (
     <div css={styles.root}>
       <ScreenHeader title="Configuración" breadcrumbs={["Administración"]} />
-      <nav css={styles.tabs} aria-label="Secciones de configuración">
+      <nav css={[tabNavStyles.list, styles.tabs]} aria-label="Secciones de configuración">
         {visibleTabs.map((tab) => {
           const isActive = pathname === tab.href || pathname.startsWith(`${tab.href}/`);
           return (
@@ -71,7 +71,7 @@ export default function ConfiguracionLayout({
               key={tab.href}
               href={tab.href}
               aria-current={isActive ? "page" : undefined}
-              css={[styles.tab, isActive && styles.tabActive]}
+              css={[tabNavStyles.item, tabNavStyles.link, isActive && tabNavStyles.active]}
             >
               {tab.icon}
               <span>{tab.label}</span>
@@ -90,39 +90,5 @@ const styles = {
     flexDirection: "column",
     gap: 16,
   }),
-  tabs: css({
-    display: "flex",
-    gap: 24,
-    borderBottom: `1px solid ${COLOR.BORDER.SUBTLE}`,
-    marginBottom: 4,
-    overflowX: "auto",
-    scrollbarWidth: "none",
-    "&::-webkit-scrollbar": { display: "none" },
-  }),
-  tab: css({
-    display: "inline-flex",
-    alignItems: "center",
-    gap: 8,
-    whiteSpace: "nowrap",
-    padding: "10px 4px 12px",
-    marginBottom: -1,
-    borderBottom: "2px solid transparent",
-    color: COLOR.TEXT.SECONDARY,
-    fontSize: 15,
-    fontWeight: 500,
-    textDecoration: "none",
-    transition: "color 150ms ease, border-color 150ms ease",
-    "&:hover": { color: COLOR.TEXT.PRIMARY },
-    "&:focus-visible": {
-      outline: `2px solid ${COLOR.ACCENT.PRIMARY}`,
-      outlineOffset: 2,
-      borderRadius: 4,
-    },
-  }),
-  tabActive: css({
-    color: COLOR.ACCENT.PRIMARY,
-    fontWeight: 600,
-    borderBottomColor: COLOR.ACCENT.PRIMARY,
-    "&:hover": { color: COLOR.ACCENT.PRIMARY },
-  }),
+  tabs: css({ marginBottom: 4 }),
 };

@@ -6,8 +6,8 @@ Los talleres necesitan actualizar precios y catálogos desde Excel sin editar ca
 
 ## What Changes
 
-- Agregar la importación y descarga del catálogo general desde el listado de proveedores, sin reemplazar la exportación de inventario por taller.
-- Agregar la descarga e importación de productos en la ficha de cada proveedor, con altas y vínculos cuando corresponda.
+- Agregar un ícono de importación en el Catálogo de Productos, junto a la descarga de inventario. Ofrecer la descarga del catálogo general en el modal.
+- Agregar íconos de descarga e importación en la pestaña Productos de cada proveedor, con altas y vínculos cuando corresponda.
 - Compartir un modal de importación `.xlsx` con encabezados en la primera fila, sugerencias por expresiones regulares, mapeo manual y vista previa antes de guardar.
 - Usar un único campo `Precio Compra`, con destino determinado por el punto de entrada. Permitir costos en ARS o en USD, con conversión en pesos y cotización blue de venta editable.
 - Reconocer `Precio Venta` como precio general opcional y ofrecer copiar costos del proveedor al catálogo general solo después de confirmar la primera carga.

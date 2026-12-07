@@ -77,6 +77,11 @@ describe("ProveedoresTabContent", () => {
     vi.clearAllMocks();
   });
 
+  it("reserva el acceso al importador general para el catálogo de productos", () => {
+    render(<ProveedoresTabContent />);
+    expect(screen.queryByRole("button", { name: "Importar catálogo general" })).not.toBeInTheDocument();
+  });
+
   it.each([
     {
       filtro: "Saldo pendiente (> 0)",

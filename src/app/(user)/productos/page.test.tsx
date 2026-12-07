@@ -4,6 +4,7 @@ import { render, screen, fireEvent } from "@testing-library/react";
 import ProductosPage from "./page";
 
 const mockPush = vi.fn();
+const mockLoadProductos = vi.fn();
 let mockSearchParamsTab: string | null = null;
 
 vi.mock("next/navigation", () => ({
@@ -49,6 +50,7 @@ vi.mock("@/app/providers/ProductosProvider", () => ({
     ],
     categoriasDisponibles: ["Filtros"],
     isLoading: false,
+    loadProductos: mockLoadProductos,
   }),
 }));
 
@@ -99,6 +101,23 @@ describe("ProductosPage", () => {
     expect(screen.getByRole("heading", { name: "Proveedores" })).toBeInTheDocument();
     expect(screen.getByTestId("proveedores-tab-content")).toBeInTheDocument();
     expect(screen.queryByText("Filtro de Aceite")).not.toBeInTheDocument();
+  });
+
+  it("abre el importador general desde el ícono junto a la descarga de Excel", () => {
+    render(<ProductosPage />);
+
+    const descargar = screen.getByRole("button", { name: "Descargar inventario en Excel" });
+    const importar = screen.getByRole("button", { name: "Importar catálogo general" });
+    expect(descargar.nextElementSibling).toBe(importar);
+    expect(importar).toHaveTextContent(/^$/);
+    expect(importar.querySelector("svg.lucide-upload")).toBeInTheDocument();
+
+    fireEvent.click(importar);
+    expect(screen.getByRole("dialog", { name: "Importar catálogo general" })).toBeVisible();
+    expect(screen.getByRole("link", { name: "Descargar catálogo general" })).toHaveAttribute("href", "/api/catalogo-productos");
+    fireEvent.click(screen.getByRole("button", { name: "Cerrar" }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(mockLoadProductos).not.toHaveBeenCalled();
   });
 
   it("navega a /productos?tab=proveedores al hacer click en la pestaña de Proveedores", () => {

@@ -5,6 +5,7 @@ import ScreenHeader from "@/app/components/ui/ScreenHeader";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useProductosFilters } from "@/app/hooks/productos/useProductosFilters";
 import ProductosToolbar from "@/app/components/productos/ProductosToolbar";
+import CatalogoImportacionModal from "@/app/components/productos/CatalogoImportacionModal";
 import ProductoCreateModal from "@/app/components/productos/ProductoCreateModal";
 import Card from "@/app/components/ui/Card";
 import { BREAKPOINTS, COLOR } from "@/theme/theme";
@@ -13,6 +14,8 @@ import ProductosTable from "@/app/components/productos/ProductosTable";
 import ViewModeToggle, { type ViewMode } from "@/app/components/ui/ViewModeToggle";
 import { LoaderCircle } from "lucide-react";
 import { useProductos } from "@/app/providers/ProductosProvider";
+import { useTenant } from "@/app/providers/TenantProvider";
+import { Permission } from "@/lib/permissions";
 import { css } from "@emotion/react";
 import StockStats from "@/app/components/stock/StockStats";
 import TallerSelector from "@/app/components/ui/TallerSelector";
@@ -26,7 +29,9 @@ export default function ProductosPage() {
 function ProductosPageContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const { productos, categoriasDisponibles, isLoading } = useProductos();
+  const { productos, categoriasDisponibles, isLoading, loadProductos } = useProductos();
+  const { hasPermission } = useTenant();
+  const [isImportOpen, setIsImportOpen] = useState(false);
 
   const tabParam = searchParams.get("tab") === "proveedores" ? "proveedores" : "productos";
   const [activeTab, setActiveTab] = useState<ProductosTabKey>(tabParam);
@@ -37,6 +42,7 @@ function ProductosPageContent() {
   }, [searchParams]);
 
   const handleTabChange = (newTab: ProductosTabKey) => {
+    setIsImportOpen(false);
     setActiveTab(newTab);
     const url = newTab === "proveedores" ? "/productos?tab=proveedores" : "/productos";
     router.push(url);
@@ -98,6 +104,7 @@ function ProductosPageContent() {
                   visibilidad: checked ? "todos" : "inventario",
                 })
               }
+              onImportCatalogClick={hasPermission(Permission.ProductosView) ? () => setIsImportOpen(true) : undefined}
               onNewProductClick={() => setIsCreateOpen(true)}
             />
           </div>
@@ -165,6 +172,12 @@ function ProductosPageContent() {
             categoriasDisponibles={categoriasDisponibles}
             onClose={() => setIsCreateOpen(false)}
           />
+          {isImportOpen && (
+            <CatalogoImportacionModal onClose={(guardado) => {
+              setIsImportOpen(false);
+              if (guardado) void loadProductos();
+            }} />
+          )}
         </>
       )}
     </div>

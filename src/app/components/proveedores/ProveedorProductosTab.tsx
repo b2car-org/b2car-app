@@ -1,10 +1,11 @@
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { css } from "@emotion/react";
 import { COLOR, BREAKPOINTS } from "@/theme/theme";
 import Card from "@/app/components/ui/Card";
 import Button from "@/app/components/ui/Button";
+import ScrollPage from "@/app/components/ui/ScrollPage";
 import SearchBar from "@/app/components/ui/SearchBar";
 import ViewModeToggle, { type ViewMode } from "@/app/components/ui/ViewModeToggle";
 import { Package, Plus } from "lucide-react";
@@ -13,9 +14,16 @@ import type { ProductoProveedorDTO } from "@/model/dtos";
 import { useModalMessage } from "@/app/providers/ModalMessageProvider";
 import { useToast } from "@/app/providers/ToastProvider";
 import { useIsTabletOrMobile } from "@/app/hooks/useMediaQuery";
+import { useDebouncedAbortableAsync } from "@/app/hooks/useDebouncedAbortableAsync";
 import ProveedorProductoModal from "./ProveedorProductoModal";
 import ProveedorProductosTable from "./ProveedorProductosTable";
 import ProveedorProductosCards from "./ProveedorProductosCards";
+import CatalogoImportacionModal from "@/app/components/productos/CatalogoImportacionModal";
+import CatalogoExcelAcciones from "@/app/components/productos/CatalogoExcelAcciones";
+import { urlCatalogo } from "@/clients/catalogoProductosClient";
+
+const PAGE_SIZE = 50;
+const SEARCH_DEBOUNCE_MS = 250;
 
 export type ProveedorProductosTabProps = {
 	proveedorId: string;
@@ -32,49 +40,74 @@ export default function ProveedorProductosTab({
 	const toast = useToast();
 
 	const [productos, setProductos] = useState<ProductoProveedorDTO[]>([]);
-	const [loading, setLoading] = useState<boolean>(true);
+	const [loading, setLoading] = useState<"first" | "more" | null>("first");
+	const [nextPage, setNextPage] = useState<number | null>(null);
 	const [error, setError] = useState<string | null>(null);
 	const [searchQuery, setSearchQuery] = useState<string>("");
+	const searchRef = useRef("");
 	const [desktopView, setDesktopView] = useState<ViewMode>("table");
 	const isMobileOrTablet = useIsTabletOrMobile(BREAKPOINTS.lg);
 	const isCardsView = isMobileOrTablet || desktopView === "cards";
 
 	const [modalOpen, setModalOpen] = useState<boolean>(false);
+	const [importar, setImportar] = useState(false);
 	const [editingItem, setEditingItem] = useState<ProductoProveedorDTO | null>(null);
 
-	const loadProductos = useCallback(async () => {
-		setLoading(true);
-		setError(null);
-		try {
-			const res = await proveedoresClient.getProductos(proveedorId);
+	const { run, runNow, cancel } = useDebouncedAbortableAsync(
+		async (signal, id: string, search: string, page: number) => {
+			const res = await proveedoresClient.getProductos(id, { search, page, pageSize: PAGE_SIZE, signal });
 			if (res.error) throw new Error(res.error);
-			const list = res.data ?? [];
-			setProductos(list);
-		} catch (err: unknown) {
-			setError(err instanceof Error ? err.message : "Error cargando catálogo de productos");
-		} finally {
-			setLoading(false);
+			return { productos: res.data ?? [], page, hasMore: res.page?.hasMore };
+		},
+		{
+			debounceMs: SEARCH_DEBOUNCE_MS,
+			onStart: () => setError(null),
+			onSuccess: ({ productos, page, hasMore }) => {
+				setProductos((previous) => page === 1 ? productos : [...previous, ...productos]);
+				setNextPage(hasMore ? page + 1 : null);
+			},
+			onError: (err) => setError(err instanceof Error ? err.message : "Error cargando catálogo de productos"),
+			onFinally: () => setLoading(null),
 		}
-	}, [proveedorId]);
+	);
+
+	const loadProductos = useCallback(() => {
+		setLoading("first");
+		setNextPage(null);
+		return runNow(proveedorId, searchRef.current, 1);
+	}, [proveedorId, runNow]);
 
 	useEffect(() => {
 		void loadProductos();
-	}, [loadProductos]);
+		return cancel;
+	}, [cancel, loadProductos]);
 
-	const filteredProductos = useMemo(() => {
-		if (!searchQuery.trim()) return productos;
-		const q = searchQuery.toLowerCase();
-		return productos.filter(
-			(p) =>
-				p.producto_nombre?.toLowerCase().includes(q) ||
-				p.producto_codigo?.toLowerCase().includes(q) ||
-				p.codigo_proveedor?.toLowerCase().includes(q)
-		);
-	}, [productos, searchQuery]);
+	const handleSearchChange = (value: string) => {
+		setSearchQuery(value);
+		const search = value.trim();
+		if (search === searchRef.current) return;
+		searchRef.current = search;
+		setLoading("first");
+		setNextPage(null);
+		run(proveedorId, search, 1);
+	};
+
+	const loadMore = useCallback(() => {
+		if (!nextPage || loading) return;
+		setLoading("more");
+		void runNow(proveedorId, searchRef.current, nextPage);
+	}, [loading, nextPage, proveedorId, runNow]);
 
 	const handleOpenCreate = () => {
 		setEditingItem(null);
 		setModalOpen(true);
+	};
+
+	const handleDescargarListado = () => {
+		const descarga = document.createElement("a");
+		descarga.href = urlCatalogo(proveedorId);
+		descarga.download = "";
+		descarga.click();
 	};
 
 	const handleOpenEdit = (item: ProductoProveedorDTO) => {
@@ -104,28 +137,13 @@ export default function ProveedorProductosTab({
 		}
 	};
 
-	if (loading) {
-		return <div style={styles.loadingContainer}>Cargando catálogo de productos...</div>;
-	}
-
-	if (error) {
-		return (
-			<Card style={styles.errorCard}>
-				<div style={{ color: COLOR.SEMANTIC.DANGER, fontWeight: 600 }}>{error}</div>
-				<div style={{ marginTop: 12 }}>
-					<Button text="Reintentar" onClick={loadProductos} outline />
-				</div>
-			</Card>
-		);
-	}
-
 	return (
 		<div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
 			<div css={styles.toolbar}>
 				<div css={styles.searchWrapper}>
 					<SearchBar
 						value={searchQuery}
-						onChange={setSearchQuery}
+						onChange={handleSearchChange}
 						placeholder="Buscar producto, código..."
 						inputTestId="proveedor-productos-search"
 					/>
@@ -136,6 +154,12 @@ export default function ProveedorProductosTab({
 					<div css={styles.toggleContainer}>
 						<ViewModeToggle value={desktopView} onChange={setDesktopView} />
 					</div>
+					<CatalogoExcelAcciones
+						tituloDescarga="Descargar listado"
+						tituloImportacion="Importar listado"
+						onDescargar={handleDescargarListado}
+						onImportar={() => setImportar(true)}
+					/>
 
 					<Button
 						icon={<Plus size={16} />}
@@ -146,33 +170,53 @@ export default function ProveedorProductosTab({
 				</div>
 			</div>
 
-			{/* Listado o Empty State */}
-			{productos.length === 0 ? (
-				<Card style={styles.emptyCard}>
-					<Package size={44} color={COLOR.ICON.MUTED} style={{ marginBottom: 12 }} />
-					<div style={styles.emptyTitle}>Sin productos asociados</div>
-					<div style={styles.emptySubtitle}>
-						Este proveedor aún no tiene repuestos o insumos vinculados en su catálogo. Podés asociar
-						productos existentes para registrar precios de compra de referencia y agilizar las órdenes.
-					</div>
-					<div style={{ marginTop: 16 }}>
-						<Button icon={<Plus size={16} />} text="Vincular primer producto" onClick={handleOpenCreate} />
+			<ScrollPage
+				hasMore={nextPage !== null && !error}
+				loading={loading === "first"}
+				loadingMore={loading === "more"}
+				onLoadMore={loadMore}
+				loadingMoreLabel="Cargando más productos..."
+			>
+				{loading === "first" ? (
+					<div role="status" style={styles.loadingContainer}>Cargando catálogo de productos...</div>
+				) : error && nextPage === null ? null : productos.length === 0 && searchQuery.trim() ? (
+					<Card style={styles.emptyCard}>No se encontraron productos para esta búsqueda.</Card>
+				) : productos.length === 0 ? (
+					<Card style={styles.emptyCard}>
+						<Package size={44} color={COLOR.ICON.MUTED} style={{ marginBottom: 12 }} />
+						<div style={styles.emptyTitle}>Sin productos asociados</div>
+						<div style={styles.emptySubtitle}>
+							Este proveedor aún no tiene repuestos o insumos vinculados en su catálogo. Podés asociar
+							productos existentes para registrar precios de compra de referencia y agilizar las órdenes.
+						</div>
+						<div style={{ marginTop: 16 }}>
+							<Button icon={<Plus size={16} />} text="Vincular primer producto" onClick={handleOpenCreate} />
+						</div>
+					</Card>
+				) : !isCardsView ? (
+					<ProveedorProductosTable
+						productos={productos}
+						onComprarProducto={onComprarProducto}
+						onEdit={handleOpenEdit}
+						onDesvincular={handleDesvincular}
+					/>
+				) : (
+					<ProveedorProductosCards
+						productos={productos}
+						onComprarProducto={onComprarProducto}
+						onEdit={handleOpenEdit}
+						onDesvincular={handleDesvincular}
+					/>
+				)}
+			</ScrollPage>
+
+			{error && (
+				<Card style={styles.errorCard}>
+					<div role="alert" style={{ color: COLOR.SEMANTIC.DANGER, fontWeight: 600 }}>{error}</div>
+					<div style={{ marginTop: 12 }}>
+						<Button text="Reintentar" onClick={nextPage === null ? loadProductos : loadMore} outline />
 					</div>
 				</Card>
-			) : !isCardsView ? (
-				<ProveedorProductosTable
-					productos={filteredProductos}
-					onComprarProducto={onComprarProducto}
-					onEdit={handleOpenEdit}
-					onDesvincular={handleDesvincular}
-				/>
-			) : (
-				<ProveedorProductosCards
-					productos={filteredProductos}
-					onComprarProducto={onComprarProducto}
-					onEdit={handleOpenEdit}
-					onDesvincular={handleDesvincular}
-				/>
 			)}
 
 			<ProveedorProductoModal
@@ -182,6 +226,10 @@ export default function ProveedorProductosTab({
 				initialData={editingItem}
 				onSuccess={loadProductos}
 			/>
+			{importar && <CatalogoImportacionModal key={proveedorId} proveedor={{ id: proveedorId, nombre: proveedorNombre }} onClose={(guardado) => {
+				setImportar(false);
+				if (guardado) void loadProductos();
+			}} />}
 		</div>
 	);
 }
@@ -218,14 +266,14 @@ const styles = {
 	toolbarActions: css({
 		display: "flex",
 		alignItems: "center",
+		flexWrap: "wrap",
 		gap: 10,
 		[`@media (max-width: ${BREAKPOINTS.lg}px)`]: {
 			justifyContent: "flex-end",
 			width: "100%",
 		},
 		[`@media (max-width: ${BREAKPOINTS.sm}px)`]: {
-			flexDirection: "column",
-			alignItems: "stretch",
+			justifyContent: "space-between",
 		},
 	}),
 	toggleContainer: css({

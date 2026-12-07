@@ -1,0 +1,254 @@
+"use client";
+
+import { useMemo, useState } from "react";
+import { AlertCircle, ChevronLeft, ChevronRight, CircleCheck, TriangleAlert } from "lucide-react";
+import Badge from "@/app/components/ui/Badge";
+import Card from "@/app/components/ui/Card";
+import Checkbox from "@/app/components/ui/Checkbox";
+import Dropdown from "@/app/components/ui/Dropdown";
+import IconButton from "@/app/components/ui/IconButton";
+import SearchBar from "@/app/components/ui/SearchBar";
+import Table from "@/app/components/ui/Table";
+import { formatArs, formatNumberAr } from "@/lib/format";
+import {
+  CAMPOS_CATALOGO, parsearMontoCatalogo, type CostoCopiable, type LoteCatalogo, type RevisionCatalogo, type RevisionFila,
+  type ResultadoCatalogo,
+} from "@/lib/excel/catalogoImportacion";
+
+const POR_PAGINA_REVISION = 10;
+const POR_PAGINA_COSTOS = 30;
+const FILTROS = [
+  { value: "todas", label: "Todas las filas" },
+  { value: "actualizaciones", label: "Actualizaciones" },
+  { value: "altas", label: "Productos nuevos" },
+  { value: "vinculos", label: "Vínculos nuevos" },
+  { value: "sinCambios", label: "Sin cambios" },
+  { value: "errores", label: "Con errores" },
+];
+// Mismos criterios que el resumen: cada filtro devuelve las filas que suman a su contador.
+// Las filas con error solo traen índices, código y mensaje, así que nunca cumplen alta, vínculo ni cambios.
+const COINCIDE: Record<string, (fila: RevisionFila) => boolean> = {
+  todas: () => true,
+  actualizaciones: (fila) => !fila.alta && !fila.vinculo && Boolean(fila.campos?.length),
+  altas: (fila) => Boolean(fila.alta),
+  vinculos: (fila) => Boolean(fila.vinculo),
+  sinCambios: (fila) => !fila.error && !fila.alta && !fila.vinculo && !fila.campos?.length,
+  errores: (fila) => Boolean(fila.error),
+};
+const PADDING_COSTOS = { padding: "10px" };
+
+const normalizarBusqueda = (texto: string) => texto.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+
+function Paginador({ pagina, cantidad, porPagina, cambiar, disabled }: {
+  pagina: number; cantidad: number; porPagina: number; cambiar: (pagina: number) => void; disabled: boolean;
+}) {
+  const paginas = Math.ceil(cantidad / porPagina);
+  if (paginas < 2) return null;
+
+  return (
+    <nav aria-label="Páginas de la tabla" className="ml-auto flex items-center gap-1 text-sm">
+      <IconButton icon={<ChevronLeft />} title="Página anterior" disabled={disabled || pagina === 0} onClick={() => cambiar(pagina - 1)} />
+      <span aria-live="polite">{pagina + 1} de {paginas}</span>
+      <IconButton icon={<ChevronRight />} title="Página siguiente" disabled={disabled || pagina + 1 >= paginas} onClick={() => cambiar(pagina + 1)} />
+    </nav>
+  );
+}
+
+function ResumenCatalogo({ altas, cambios, vinculos, sinCambios, errores }: {
+  altas: number; cambios: number; vinculos?: number; sinCambios: number; errores?: number;
+}) {
+  const items = [
+    { label: "Altas", valor: altas },
+    { label: "Actualizaciones", valor: cambios },
+    ...(vinculos === undefined ? [] : [{ label: "Vínculos nuevos", valor: vinculos }]),
+    { label: "Sin cambios", valor: sinCambios },
+    ...(errores === undefined ? [] : [{ label: "Con errores", valor: errores, alerta: errores > 0 }]),
+  ];
+
+  return (
+    <dl className="grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-[var(--color-border-subtle)] bg-[var(--color-border-subtle)] sm:flex">
+      {items.map(({ label, valor, alerta }) => (
+        <div key={label} className="flex min-w-0 flex-1 items-center justify-between gap-2 bg-[var(--color-background-secondary)] px-2.5 py-1.5 last:odd:col-span-2 sm:block sm:px-3 sm:py-2">
+          <dt className="text-xs text-[var(--color-text-secondary)]">{label}</dt>
+          <dd className={`text-base font-semibold tabular-nums sm:text-xl ${alerta ? "text-[var(--color-icon-danger)]" : ""}`}>
+            {formatNumberAr(valor)}
+          </dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+export function CatalogoRevision({ revision, lote, disabled }: {
+  revision: RevisionCatalogo; lote: LoteCatalogo; disabled: boolean;
+}) {
+  const [filtro, setFiltro] = useState(() => revision.filas.some((fila) => fila.error) ? "errores" : "todas");
+  const [busqueda, setBusqueda] = useState("");
+  const [pagina, setPagina] = useState(0);
+  const conteos = useMemo(() => Object.fromEntries(
+    Object.entries(COINCIDE).map(([clave, coincide]) => [clave, revision.filas.filter(coincide).length]),
+  ), [revision]);
+  // Texto buscable de cada fila: lo que se ve en la tabla más el nombre y el código del proveedor de origen.
+  const textos = useMemo(() => revision.filas.map((fila) => normalizarBusqueda([
+    fila.codigo, fila.error,
+    ...fila.indices.flatMap((indice) => {
+      const item = lote.filas[indice];
+      return [item.codigo, item.nombre, item.codigoProveedor, `${lote.hojas[item.s]}, fila ${item.r}`];
+    }),
+  ].join(" "))), [revision, lote]);
+  const filas = useMemo(() => {
+    const terminos = normalizarBusqueda(busqueda).split(/\s+/).filter(Boolean);
+    return revision.filas.filter((fila, indice) => COINCIDE[filtro](fila) && terminos.every((termino) => textos[indice].includes(termino)));
+  }, [revision, textos, filtro, busqueda]);
+  const errores = conteos.errores;
+  const todasConError = errores === revision.filas.length;
+  const buscando = busqueda.trim() !== "";
+
+  return (
+    <section className="grid gap-4" aria-label="Vista previa de la carga">
+      <ResumenCatalogo altas={conteos.altas} cambios={conteos.actualizaciones} vinculos={lote.proveedorId ? conteos.vinculos : undefined}
+        sinCambios={conteos.sinCambios} errores={errores} />
+      {errores > 0 && (
+        <p className={`flex items-start gap-2 rounded-lg px-3 py-2 text-sm ${todasConError
+          ? "bg-[var(--color-status-danger-bg-subtle)] text-[var(--color-icon-danger)]"
+          : "bg-[var(--color-status-warning-bg-subtle)]"}`}>
+          {todasConError
+            ? <AlertCircle size={16} className="mt-0.5 shrink-0" aria-hidden="true" />
+            : <TriangleAlert size={16} className="mt-0.5 shrink-0 text-[var(--color-status-warning-text)]" aria-hidden="true" />}
+          <span>
+            {todasConError
+              ? "Todas las filas tienen errores, así que no hay nada para importar."
+              : <><strong>{errores === 1 ? "La fila con error no se subirá." : `Las ${formatNumberAr(errores)} filas con errores no se subirán.`}</strong> Los demás productos serán cargados.</>}
+            {" "}Podés volver a seleccionar las columnas o actualizar el Excel para corregir los errores.
+          </span>
+        </p>
+      )}
+      {lote.moneda === "USD" && lote.cotizacion !== undefined && (
+        <p className="text-sm">Cotización aplicada <strong>{formatArs(lote.cotizacion)} por USD</strong></p>
+      )}
+      <div className="flex flex-wrap items-center gap-2">
+        <SearchBar value={busqueda} ariaLabel="Buscar en la revisión" placeholder="Buscar código, nombre u hoja..."
+          className="min-w-52 flex-1 sm:max-w-sm" style={{ height: 36 }}
+          onChange={(valor) => { setBusqueda(valor); setPagina(0); }} />
+        <Dropdown ariaLabel="Filtrar filas" options={lote.proveedorId ? FILTROS : FILTROS.filter(({ value }) => value !== "vinculos")}
+          value={filtro} disabled={disabled} style={{ width: 166, minHeight: 36 }}
+          onChange={(valor) => { setFiltro(valor); setPagina(0); }} />
+        <Paginador pagina={pagina} cantidad={filas.length} porPagina={POR_PAGINA_REVISION} cambiar={setPagina} disabled={disabled} />
+      </div>
+      <Table>
+        <Table.Header>
+          <Table.Head scope="col">Producto y origen</Table.Head>
+          <Table.Head scope="col">Cambios previstos</Table.Head>
+        </Table.Header>
+        <Table.Body>
+          {filas.length === 0 && (
+            <Table.Row>
+              <Table.Cell colSpan={2}>{buscando ? "No hay filas que coincidan con la búsqueda." : "No hay filas para este filtro."}</Table.Cell>
+            </Table.Row>
+          )}
+          {filas.slice(pagina * POR_PAGINA_REVISION, (pagina + 1) * POR_PAGINA_REVISION).map((fila) => {
+            const origen = fila.indices.map((indice) => lote.filas[indice]);
+            const importeOrigen = origen.find((item) => item.compra !== undefined)?.compra;
+            const otrosCampos = fila.campos?.filter((campo) => campo !== "compra" && campo !== "venta");
+            return (
+              <Table.Row key={fila.indices[0]}>
+                <Table.Cell nowrap={false} style={{ width: "40%", overflowWrap: "anywhere", verticalAlign: "top" }}>
+                  <strong>{fila.codigo ?? "Sin código"}</strong>
+                  <p className="mt-1 text-xs text-[var(--color-text-secondary)]">
+                    {origen.map((item) => `${lote.hojas[item.s]}, fila ${item.r}`).join(" · ")}
+                  </p>
+                </Table.Cell>
+                <Table.Cell nowrap={false} style={{ verticalAlign: "top" }}>
+                  {fila.error ? (
+                    <div className="grid justify-items-start gap-2">
+                      <Badge color="danger" size="sm">Error</Badge>
+                      <p className="wrap-anywhere">{fila.error}</p>
+                    </div>
+                  ) : (
+                    <div className="grid gap-2">
+                      <div className="flex flex-wrap gap-1">
+                        {fila.alta && <Badge color="success" size="sm">Alta</Badge>}
+                        {fila.vinculo && <Badge color="primary" size="sm">Nuevo vínculo</Badge>}
+                        {COINCIDE.actualizaciones(fila) && <Badge color="info" size="sm">Actualización</Badge>}
+                        {COINCIDE.sinCambios(fila) && <Badge size="sm">Sin cambios</Badge>}
+                      </div>
+                      {fila.compra && <p>
+                        {lote.proveedorId ? "Costo del proveedor" : "Costo general"} {formatArs(fila.compra[0])} → <strong>{formatArs(fila.compra[1])}</strong>
+                        {lote.moneda === "USD" && importeOrigen !== undefined && ` (USD ${formatNumberAr(parsearMontoCatalogo(importeOrigen), { maxDecimals: 6 })})`}
+                      </p>}
+                      {fila.venta && <p>Precio de venta general {formatArs(fila.venta[0])} → <strong>{formatArs(fila.venta[1])}</strong></p>}
+                      {otrosCampos?.length ? <p className="text-xs text-[var(--color-text-secondary)]">
+                        {otrosCampos.map((campo) => CAMPOS_CATALOGO[campo]).join(", ")}
+                      </p> : null}
+                    </div>
+                  )}
+                </Table.Cell>
+              </Table.Row>
+            );
+          })}
+        </Table.Body>
+      </Table>
+    </section>
+  );
+}
+
+export function CatalogoResultado({ resultado, copiados }: {
+  resultado: ResultadoCatalogo; copiados: number | null;
+}) {
+  return (
+    <div className="grid gap-4">
+      {resultado.ventaCero.length > 0 && (
+        <Card>
+          <details>
+            <summary className="cursor-pointer text-sm font-medium">
+              {formatNumberAr(resultado.ventaCero.length)} {resultado.ventaCero.length === 1 ? "alta con precio de venta de $0" : "altas con precio de venta de $0"}
+            </summary>
+            <p className="mt-2 wrap-anywhere text-sm">{resultado.ventaCero.join(", ")}</p>
+          </details>
+        </Card>
+      )}
+      {copiados !== null && copiados > 0 && (
+        <p role="status" className="flex items-center gap-2 rounded-lg bg-[var(--color-status-success-bg-subtle)] px-3 py-2 text-sm">
+          <CircleCheck size={16} className="shrink-0 text-[var(--color-status-success-text)]" aria-hidden="true" />
+          {copiados === 1 ? "Se actualizó 1 costo general." : `Se actualizaron ${formatNumberAr(copiados)} costos generales.`}
+        </p>
+      )}
+    </div>
+  );
+}
+
+export function CatalogoCostos({ costos, seleccion, cambiar, disabled }: {
+  costos: CostoCopiable[]; seleccion: Set<string>; cambiar: (id: string, checked: boolean) => void; disabled: boolean;
+}) {
+  const [pagina, setPagina] = useState(0);
+  return (
+    <section className="grid gap-3" aria-label="Costos generales">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p aria-live="polite"><Badge color="primary">{formatNumberAr(seleccion.size)} de {formatNumberAr(costos.length)} seleccionados</Badge></p>
+        <Paginador pagina={pagina} cantidad={costos.length} porPagina={POR_PAGINA_COSTOS} cambiar={setPagina} disabled={disabled} />
+      </div>
+      <Table>
+        <Table.Header>
+          <Table.Head scope="col" style={PADDING_COSTOS}>Código</Table.Head>
+          <Table.Head scope="col" align="right" style={{ ...PADDING_COSTOS, whiteSpace: "normal" }}>Costo general actual</Table.Head>
+          <Table.Head scope="col" align="right" style={{ ...PADDING_COSTOS, whiteSpace: "normal" }}>Costo nuevo (ARS)</Table.Head>
+        </Table.Header>
+        <Table.Body>
+          {costos.length === 0 && (
+            <Table.Row><Table.Cell colSpan={3}>No hay costos para copiar.</Table.Cell></Table.Row>
+          )}
+          {costos.slice(pagina * POR_PAGINA_COSTOS, (pagina + 1) * POR_PAGINA_COSTOS).map((costo) => (
+            <Table.Row key={costo.id}>
+              <Table.Cell nowrap={false} style={{ ...PADDING_COSTOS, minWidth: 80, overflowWrap: "anywhere" }}>
+                <Checkbox label={costo.codigo} checked={seleccion.has(costo.id)} disabled={disabled}
+                  onChange={(checked) => cambiar(costo.id, checked)} />
+              </Table.Cell>
+              <Table.Cell align="right" className="tabular-nums" style={PADDING_COSTOS}>{formatArs(costo.actual)}</Table.Cell>
+              <Table.Cell align="right" className="tabular-nums" style={PADDING_COSTOS} weight={600}>{formatArs(costo.nuevo)}</Table.Cell>
+            </Table.Row>
+          ))}
+        </Table.Body>
+      </Table>
+    </section>
+  );
+}

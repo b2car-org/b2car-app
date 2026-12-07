@@ -1,0 +1,51 @@
+// @vitest-environment node
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { describe, expect, it, vi } from "vitest";
+import { extraerFilas, inspeccionarCatalogo, sugerirMapeo } from "@/lib/excel/catalogoWorkbook";
+import { createCatalogoService } from "./catalogoService";
+
+const supabase = {} as SupabaseClient;
+const proveedorId = "a62fe43e-bcff-473d-93eb-0b6efe3aa101";
+
+function fixture() {
+  return {
+    general: vi.fn().mockResolvedValue({ data: [{
+      id: "p1", codigo: "0001", nombre: "Motor", marca: null, modelo: null, descripcion: null,
+      categorias: ["Motor", "Accesorios"], costo_unitario: 120, precio_unitario: 250,
+    }], error: null }),
+    proveedor: vi.fn().mockResolvedValue({ data: [{
+      id: "v1", codigo_proveedor: "0090", costo_referencia: 82, producto: { codigo: "0002", nombre: "Filtro" },
+    }], error: null }),
+    importar: vi.fn().mockResolvedValue({ data: { filas: [], puedeCopiar: false }, error: null }),
+    copiar: vi.fn(),
+  };
+}
+
+describe("servicio de catálogo editable", () => {
+  it("incluye productos generales sin stock y reimporta el catálogo con ceros y categorías", async () => {
+    const repo = fixture();
+    const service = createCatalogoService(repo);
+    const { data } = await service.exportar(supabase, null);
+    const hoja = data!.worksheets[0];
+    expect(hoja.getRow(1).values).toEqual([, "Código", "Nombre", "Marca", "Modelo", "Descripción", "Categorías", "Precio Compra", "Precio Venta"]);
+    expect(hoja.getCell("A2").value).toBe("0001");
+    expect(hoja.getCell("A2").numFmt).toBe("@");
+    const hojas = inspeccionarCatalogo(data!);
+    const filas = extraerFilas(hojas, sugerirMapeo(hojas[0], false), false);
+    await service.importar(supabase, { proveedorId: null, moneda: "ARS", hojas: [hoja.name], filas });
+    expect(repo.importar).toHaveBeenCalledWith(supabase, expect.objectContaining({ p_filas: [{
+      s: 0, r: 2, codigo: "0001", nombre: "Motor", categorias: ["Motor", "Accesorios"], compra: 120, venta: 250,
+    }], p_cotizacion: null }));
+    expect(repo.proveedor).not.toHaveBeenCalled();
+  });
+
+  it("usa el listado del proveedor seleccionado y exporta ambos códigos como texto", async () => {
+    const repo = fixture();
+    const { data } = await createCatalogoService(repo).exportar(supabase, proveedorId);
+    const hoja = data!.worksheets[0];
+    expect(repo.proveedor).toHaveBeenCalledWith(supabase, proveedorId);
+    expect(repo.general).not.toHaveBeenCalled();
+    expect(hoja.getRow(1).values).toEqual([, "Código", "Nombre", "Código del Proveedor", "Precio Compra"]);
+    expect(hoja.getRow(2).values).toEqual([, "0002", "Filtro", "0090", 82]);
+  });
+});

@@ -26,13 +26,14 @@ describe("productosProveedoresService", () => {
 		expect(mockRepo.listarPorProveedor).not.toHaveBeenCalled();
 	});
 
-	it("lista productos por proveedor con UUID válido", async () => {
+	it("delega la búsqueda paginada de productos para un proveedor válido", async () => {
 		const validUuid = "00000000-0000-0000-0000-000000000001";
-		vi.mocked(mockRepo.listarPorProveedor).mockResolvedValue({ data: [], error: null });
+		const options = { search: "filtro", page: 2, pageSize: 50 };
+		vi.mocked(mockRepo.listarPorProveedor).mockResolvedValue({ data: [], page: { hasMore: false }, error: null });
 
-		const res = await service.listarPorProveedor(mockSupabase, validUuid);
-		expect(res.error).toBeNull();
-		expect(mockRepo.listarPorProveedor).toHaveBeenCalledWith(mockSupabase, validUuid);
+		const res = await service.listarPorProveedor(mockSupabase, validUuid, options);
+		expect(res).toEqual({ data: [], page: { hasMore: false }, error: null });
+		expect(mockRepo.listarPorProveedor).toHaveBeenCalledWith(mockSupabase, validUuid, options);
 	});
 
 	it("valida y delega asociar producto", async () => {

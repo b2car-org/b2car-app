@@ -2,26 +2,37 @@ import type { NextRequest } from "next/server";
 import { createClient } from "@/supabase/server";
 import { requirePermission } from "@/lib/requirePermission";
 import { Permission } from "@/lib/permissions";
+import { normalizePagination } from "@/lib/pagination";
 import type { ProductoProveedorDTO } from "@/model/dtos";
 import { productosProveedoresService } from "@/app/api/proveedores/productosProveedoresService";
 import { ServiceError } from "@/app/api/serviceError";
 
 export type GetProveedorProductosResponse = {
 	data: ProductoProveedorDTO[] | null;
+	page?: { hasMore: boolean };
 	error?: string | null;
 };
 
 export async function GET(
-	_req: NextRequest,
+	req: Request,
 	{ params }: { params: Promise<{ id: string }> }
 ) {
 	const authError = await requirePermission(Permission.ProveedoresView);
 	if (authError) return authError;
 
 	const { id } = await params;
+	const searchParams = new URL(req.url).searchParams;
+	const search = searchParams.get("search")?.trim();
+	const pagination = { page: searchParams.get("page"), pageSize: searchParams.get("pageSize") };
+	const options = search || searchParams.has("page") || searchParams.has("pageSize")
+		? { ...normalizePagination(pagination), search }
+		: undefined;
+	if (options && (options.page < 1 || !Number.isSafeInteger(options.page * options.pageSize + 1))) {
+		return Response.json({ data: null, error: "Página inválida" } satisfies GetProveedorProductosResponse, { status: 400 });
+	}
 	const supabase = await createClient();
 
-	const { data, error } = await productosProveedoresService.listarPorProveedor(supabase, id);
+	const { data, page, error } = await productosProveedoresService.listarPorProveedor(supabase, id, options);
 	if (error) {
 		const status = error === ServiceError.Validation ? 400 : 500;
 		return Response.json(
@@ -30,7 +41,7 @@ export async function GET(
 		);
 	}
 
-	return Response.json({ data, error: null } satisfies GetProveedorProductosResponse);
+	return Response.json({ data, page, error: null } satisfies GetProveedorProductosResponse);
 }
 
 export async function POST(

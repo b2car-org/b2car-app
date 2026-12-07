@@ -2,6 +2,7 @@ import type {
   Proveedor,
 } from "@/model/types";
 import type { ProductoProveedorDTO, ProveedorCuentaCorrienteResumen } from "@/model/dtos";
+import type { GetProveedorProductosResponse } from "@/app/api/proveedores/[id]/productos/route";
 import { API_ROUTES } from "@/routing/routes";
 
 export type GetProveedoresInput = {
@@ -141,16 +142,32 @@ export const proveedoresClient = {
     }
   },
 
-  async getProductos(proveedorId: string): Promise<ProveedoresClientResponse<ProductoProveedorDTO[]>> {
+  async getProductos(
+    proveedorId: string,
+    options?: { search: string; page: number; pageSize: number; signal: AbortSignal }
+  ): Promise<GetProveedorProductosResponse> {
     try {
-      const res = await fetch(`${API_ROUTES.proveedores}/${proveedorId}/productos`);
+      const url = `${API_ROUTES.proveedores}/${proveedorId}/productos`;
+      const query = new URLSearchParams();
+      if (options) {
+        query.set("page", String(options.page));
+        query.set("pageSize", String(options.pageSize));
+        if (options.search) query.set("search", options.search);
+      }
+      const res = options
+        ? await fetch(`${url}?${query}`, { signal: options.signal })
+        : await fetch(url);
       const body = await res.json().catch(() => null);
 
       if (!res.ok) {
         return { data: null, error: body?.error || `Error ${res.status}` };
       }
 
-      return { data: body?.data ?? [], error: null };
+      return {
+        data: body?.data ?? [],
+        ...(body?.page ? { page: body.page } : {}),
+        error: null,
+      };
     } catch (err: unknown) {
       return {
         data: null,

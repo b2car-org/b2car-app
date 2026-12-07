@@ -20,6 +20,7 @@ export interface DropdownOption {
     id?: string;
     ariaLabel?: string;
     placeholder?: string;
+    wrapOptions?: boolean;
   }
 
 export default function Dropdown({
@@ -33,6 +34,7 @@ export default function Dropdown({
     id,
     ariaLabel,
     placeholder,
+    wrapOptions = false,
 }: DropdownProps) {
     const [isOpen, setIsOpen] = useState(false);
     const [highlightedIndex, setHighlightedIndex] = useState(-1);
@@ -65,7 +67,7 @@ export default function Dropdown({
             const spaceBelow = Math.max(0, viewportHeight - rect.bottom - 8);
             const spaceAbove = Math.max(0, rect.top - 8);
             const placeAbove = spaceBelow < 180 && spaceAbove > spaceBelow;
-            const maxHeight = Math.max(140, placeAbove ? spaceAbove : spaceBelow);
+            const maxHeight = Math.min(300, Math.max(140, placeAbove ? spaceAbove : spaceBelow));
 
             const viewportWidth = window.innerWidth || 0;
             const resolvedWidth = dropdownWidth ?? rect.width;
@@ -184,7 +186,9 @@ export default function Dropdown({
                                     onMouseEnter={() => setHighlightedIndex(index)}
                                     data-testid={dataTestId ? `${dataTestId}-option-${option.value}` : undefined}
                                 >
-                                    <span style={styles.optionLabel}>{option.label}</span>
+                                    <span style={wrapOptions ? { ...styles.optionLabel, ...styles.optionLabelWrapped } : styles.optionLabel}>
+                                        {option.label}
+                                    </span>
                                 </div>
                             ))}
                         </div>
@@ -210,7 +214,6 @@ const styles = {
         fontSize: 12,
         fontWeight: 500,
         color: COLOR.TEXT.SECONDARY,
-        outline: "none",
         cursor: "pointer",
         display: "flex",
         alignItems: "center",
@@ -230,7 +233,7 @@ const styles = {
         overflow: "hidden",
     },
     optionsList: {
-        maxHeight: 300,
+        maxHeight: "inherit",
         overflowY: "auto" as const,
     },
     option: {
@@ -261,5 +264,9 @@ const styles = {
         color: COLOR.TEXT.PRIMARY,
         fontWeight: 500,
         whiteSpace: "nowrap" as const,
+    },
+    optionLabelWrapped: {
+        whiteSpace: "normal" as const,
+        overflowWrap: "anywhere" as const,
     },
 }

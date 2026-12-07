@@ -94,6 +94,7 @@ export type StockDTO = {
     cantidad_disponible?: number;
     stock_minimo: number;
     stock_maximo: number;
+    ubicacion: string | null;
     created_at: string;
     updated_at: string;
 };

@@ -10,6 +10,8 @@ import Button from "@/app/components/ui/Button";
 import VehiculoCard from "@/app/components/vehiculos/VehiculoCard";
 import CreateVehiculoModal from "@/app/components/vehiculos/CreateVehiculoModal";
 import { useVehiculos } from "@/app/providers/VehiculosProvider";
+import { useModalMessage } from "@/app/providers/ModalMessageProvider";
+import { useToast } from "@/app/providers/ToastProvider";
 import { type Vehiculo } from "@/model/types";
 import { BREAKPOINTS, COLOR } from "@/theme/theme";
 import { css } from "@emotion/react";
@@ -19,7 +21,9 @@ const LIMIT_STEP = 50;
 
 export default function VehiculosPage() {
   const router = useRouter();
-  const { vehiculos, loading, hasMore = false, fetchAll } = useVehiculos();
+  const { vehiculos, loading, hasMore = false, fetchAll, remove } = useVehiculos();
+  const modal = useModalMessage();
+  const toast = useToast();
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [search, setSearch] = useState("");
   const [limit, setLimit] = useState(LIMIT_STEP);
@@ -59,6 +63,27 @@ export default function VehiculosPage() {
 
   const handleClearFilters = () => {
     setSearch("");
+  };
+
+  const handleDeleteVehiculo = async (vehiculo: Vehiculo) => {
+    const ok = await modal.confirm({
+      title: "Eliminar vehículo",
+      message: `¿Confirmás eliminar el vehículo ${vehiculo.patente}? Esta acción no se puede deshacer.`,
+      acceptLabel: "Eliminar",
+      cancelLabel: "Cancelar",
+    });
+    if (!ok) return;
+
+    try {
+      await remove(vehiculo.id);
+      toast.success(
+        "Vehículo eliminado",
+        `El vehículo ${vehiculo.patente} se eliminó correctamente.`
+      );
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : "Error de red";
+      toast.error("No se pudo eliminar el vehículo", message);
+    }
   };
 
   return (
@@ -116,6 +141,7 @@ export default function VehiculosPage() {
                 key={vehiculo.id}
                 vehiculo={vehiculo}
                 onClick={() => router.push(`/vehiculos/${vehiculo.id}`)}
+                onDelete={() => handleDeleteVehiculo(vehiculo)}
               />
             ))}
           </div>

@@ -14,6 +14,7 @@ describe("productosClient mapStockDtoToInventario", () => {
       cantidad_pendiente: 3,
       stock_minimo: 2,
       stock_maximo: 20,
+      ubicacion: "Depósito 1",
       created_at: "2026-01-01T00:00:00Z",
       updated_at: "2026-01-02T12:00:00Z",
     };
@@ -26,6 +27,7 @@ describe("productosClient mapStockDtoToInventario", () => {
     expect(registro.stockPendiente).toBe(3);
     expect(registro.stockMinimo).toBe(2);
     expect(registro.stockMaximo).toBe(20);
+    expect(registro.ubicacion).toBe("Depósito 1");
   });
 
   it("calcula stockDisponible como cantidad - cantidad_reservada si cantidad_disponible es undefined o null", () => {
@@ -37,6 +39,7 @@ describe("productosClient mapStockDtoToInventario", () => {
       cantidad_reservada: 3,
       stock_minimo: 0,
       stock_maximo: 10,
+      ubicacion: null,
       created_at: "2026-01-01T00:00:00Z",
       updated_at: "2026-01-02T12:00:00Z",
     };

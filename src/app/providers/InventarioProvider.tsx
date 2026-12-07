@@ -43,6 +43,7 @@ export type Stock = {
   stockActual: number;
   stockMinimo: number;
   stockMaximo: number;
+  ubicacion?: string | null;
   ultimaActualizacion: string;
   historialMovimientos: StockMovement[];
 };
@@ -57,6 +58,7 @@ export type UpsertStockInput = {
   stockActual?: number;
   stockMinimo?: number;
   stockMaximo?: number;
+  ubicacion?: string | null;
 };
 
 type InventarioContextType = {
@@ -109,6 +111,7 @@ export function InventarioProvider({ children }: { children: React.ReactNode }) 
           : (Number(dto.cantidad) || 0) - (Number(dto.cantidad_reservada) || 0),
       stockMinimo: Number(dto.stock_minimo) || 0,
       stockMaximo: Number(dto.stock_maximo) || 0,
+      ubicacion: dto.ubicacion,
       costoUnitario: Number(p.costo_unitario) || 0,
       precioUnitario: Number(p.precio_unitario) || 0,
       ivaAlicuotaId: p.iva_alicuota_id ?? null,
@@ -166,6 +169,7 @@ export function InventarioProvider({ children }: { children: React.ReactNode }) 
           cantidad: input.stockActual,
           stock_minimo: input.stockMinimo,
           stock_maximo: input.stockMaximo,
+          ubicacion: input.ubicacion,
         });
         logger.debug("Upsert stock response:", res);
         if (!res.data) {
@@ -190,6 +194,7 @@ export function InventarioProvider({ children }: { children: React.ReactNode }) 
           cantidad: patch.stockActual,
           stock_minimo: patch.stockMinimo,
           stock_maximo: patch.stockMaximo,
+          ...(patch.ubicacion !== undefined ? { ubicacion: patch.ubicacion } : {}),
         });
 
         if (!res.data) {

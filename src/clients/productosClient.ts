@@ -201,6 +201,7 @@ export function mapStockDtoToInventario(s: StockDTO): StockRegistro {
     stockPendiente: Number(s.cantidad_pendiente) || 0,
     stockMinimo: Number(s.stock_minimo) || 0,
     stockMaximo: Number(s.stock_maximo) || 0,
+    ubicacion: s.ubicacion,
     ultimaActualizacion: isoToShortEsDate(s.updated_at),
     historialMovimientos: [],
   };

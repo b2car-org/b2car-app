@@ -44,7 +44,11 @@ const STOCK_METRICS = [
   { key: "pendiente", label: "PENDIENTE", shortLabel: "PEND.", color: COLOR.STOCK.PENDIENTE.TEXT },
 ] as const;
 
-function createStockDraft(stock?: StockRegistro): StockLevels {
+export type StockDraft = StockLevels & {
+  ubicacion: string;
+};
+
+function createStockDraft(stock?: StockRegistro): StockDraft {
   return {
     stockActual: stock?.stockActual ?? 0,
     stockMinimo: stock?.stockMinimo ?? 0,
@@ -52,6 +56,7 @@ function createStockDraft(stock?: StockRegistro): StockLevels {
     stockDisponible: stock?.stockDisponible,
     stockReservado: stock?.stockReservado,
     stockPendiente: stock?.stockPendiente,
+    ubicacion: stock?.ubicacion ?? "",
   };
 }
 
@@ -66,7 +71,7 @@ function useStockState({
   stock?: StockRegistro;
   onSave: Props["onSave"];
 }) {
-  const [draft, setDraft] = useState<StockLevels>(() => createStockDraft(stock));
+  const [draft, setDraft] = useState<StockDraft>(() => createStockDraft(stock));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [isEditing, setIsEditing] = useState(false);
@@ -250,7 +255,7 @@ function StockTableRow({
   if (isEditing) {
     return (
       <Table.Row css={[styles.tableRowEdit, selected && styles.tableRowSelected]}>
-        <Table.Cell colSpan={8} css={styles.tdEdit}>
+        <Table.Cell colSpan={9} css={styles.tdEdit}>
           <StockEditPanel
             taller={taller}
             stock={stock}
@@ -270,6 +275,14 @@ function StockTableRow({
 
       {configured ? (
         <>
+          <Table.Cell css={styles.tdUbicacion}>
+            {stock?.ubicacion ? (
+              <span title={stock.ubicacion}>{stock.ubicacion}</span>
+            ) : (
+              <span css={styles.tdEmptyValue}>—</span>
+            )}
+          </Table.Cell>
+
           {STOCK_METRICS.map(({ key, color }) => (
             <Table.Cell
               key={key}
@@ -297,6 +310,8 @@ function StockTableRow({
         </>
       ) : (
         <>
+          <Table.Cell css={styles.tdEmptyValue}>—</Table.Cell>
+
           {STOCK_METRICS.map(({ key }) => (
             <Table.Cell key={key} align="center" css={styles.tdEmptyValue}>
               —
@@ -389,6 +404,13 @@ function StockCard({
           onStartEditing={startEditing}
         />
       </div>
+
+      {configured && stock?.ubicacion ? (
+        <div css={styles.cardUbicacion} title={stock.ubicacion}>
+          <MapPin size={13} css={styles.mapPinIcon} />
+          <span>{stock.ubicacion}</span>
+        </div>
+      ) : null}
 
       <div css={styles.cardMetricsGrid}>
         {STOCK_METRICS.map(({ key, shortLabel, color }) => (
@@ -490,6 +512,7 @@ export default function ProductoStockMatrix({
     <Table>
       <Table.Header>
         <Table.Head css={styles.thTaller}>TALLER / SUCURSAL</Table.Head>
+        <Table.Head css={styles.thUbicacion}>UBICACIÓN</Table.Head>
         <Table.Head align="center">FÍSICO</Table.Head>
         <Table.Head align="center">DISPONIBLE</Table.Head>
         <Table.Head align="center">RESERVADO</Table.Head>
@@ -520,6 +543,25 @@ export default function ProductoStockMatrix({
 
 const styles = {
   thTaller: css({ minWidth: 220 }),
+  thUbicacion: css({ minWidth: 140 }),
+  tdUbicacion: css({
+    fontSize: 13,
+    color: COLOR.TEXT.PRIMARY,
+    maxWidth: 200,
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+    whiteSpace: "nowrap",
+  }),
+  cardUbicacion: css({
+    display: "flex",
+    alignItems: "center",
+    gap: 6,
+    fontSize: 12,
+    color: COLOR.TEXT.SECONDARY,
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+    whiteSpace: "nowrap",
+  }),
   thNivelStock: css({ minWidth: 180, width: 230 }),
   thAcciones: css({ width: 100, paddingRight: 20 }),
 

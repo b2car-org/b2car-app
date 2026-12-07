@@ -7,13 +7,15 @@ CREATE TABLE public.talleres (
   updated_at timestamp with time zone DEFAULT now() NOT NULL,
   valor_hora numeric(12,2)            DEFAULT 0 NOT NULL,
   whatsapp   text,
-  instagram  text,
-  facebook   text
+  instagram                      text,
+  facebook                       text,
+  arreglos_numero_orden_inicial  integer                  DEFAULT 1 NOT NULL
 );
 
 COMMENT ON COLUMN public.talleres.whatsapp IS 'Número de WhatsApp del taller, tal como se imprime en la factura.';
 COMMENT ON COLUMN public.talleres.instagram IS 'Usuario de Instagram del taller, sin la @ inicial.';
 COMMENT ON COLUMN public.talleres.facebook IS 'Nombre de la página de Facebook del taller.';
+COMMENT ON COLUMN public.talleres.arreglos_numero_orden_inicial IS 'Número de orden inicial para los arreglos del taller (mínimo 1).';
 
 CREATE INDEX talleres_tenant_id_idx ON public.talleres (tenant_id);
 
@@ -21,6 +23,11 @@ CREATE TRIGGER talleres_set_updated_at
   BEFORE UPDATE ON public.talleres
   FOR EACH ROW
   EXECUTE FUNCTION public.update_updated_at_column();
+
+CREATE TRIGGER talleres_validar_arreglos_numeracion
+  BEFORE INSERT OR UPDATE OF arreglos_numero_orden_inicial ON public.talleres
+  FOR EACH ROW
+  EXECUTE FUNCTION public.talleres_validar_arreglos_numeracion();
 
 CREATE POLICY tenant_access ON public.talleres
   TO authenticated
@@ -35,6 +42,9 @@ ALTER TABLE public.talleres
 
 ALTER TABLE public.talleres
   ADD CONSTRAINT talleres_valor_hora_check CHECK (valor_hora >= 0::numeric);
+
+ALTER TABLE public.talleres
+  ADD CONSTRAINT talleres_arreglos_numero_orden_inicial_check CHECK (arreglos_numero_orden_inicial >= 1);
 
 ALTER TABLE public.talleres
   ADD CONSTRAINT talleres_whatsapp_valido

@@ -53,6 +53,8 @@ CREATE INDEX idx_arreglos_tenant_facturable ON public.arreglos (tenant_id, es_fa
 
 CREATE INDEX idx_arreglos_vehiculo_id ON public.arreglos (vehiculo_id);
 
+CREATE UNIQUE INDEX uq_arreglos_tenant_sin_taller_numero_orden ON public.arreglos (tenant_id, numero_orden) WHERE (taller_id IS NULL);
+
 CREATE TRIGGER b2c152_guardar_estado_arreglo
   BEFORE UPDATE OF estado ON public.arreglos
   FOR EACH ROW
@@ -123,7 +125,7 @@ ALTER TABLE public.arreglos
   ADD CONSTRAINT arreglos_tasa_iva_check CHECK (tasa_iva >= 0::numeric AND tasa_iva < 'Infinity'::numeric);
 
 ALTER TABLE public.arreglos
-  ADD CONSTRAINT uq_arreglos_tenant_numero_orden UNIQUE (tenant_id, numero_orden);
+  ADD CONSTRAINT uq_arreglos_taller_numero_orden UNIQUE (taller_id, numero_orden);
 
 ALTER TABLE public.arreglos
   ADD CONSTRAINT arreglos_cliente_id_fkey FOREIGN KEY (cliente_id) REFERENCES public.clientes(id) ON DELETE RESTRICT;

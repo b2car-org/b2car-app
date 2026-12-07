@@ -1,10 +1,21 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { Building2, CheckCircle2, Facebook, Info, Instagram, Loader2, MessageCircle, Share2 } from "lucide-react";
+import {
+  AlertCircle,
+  Building2,
+  CheckCircle2,
+  Facebook,
+  Info,
+  Instagram,
+  Loader2,
+  MessageCircle,
+  Share2,
+} from "lucide-react";
 import Button from "@/app/components/ui/Button";
 import ListSpinner from "@/app/components/ui/ListSpinner";
 import TallerSelector from "@/app/components/ui/TallerSelector";
+import Tooltip from "@/app/components/ui/Tooltip";
 import TenantLogoSection from "@/app/components/tenant/TenantLogoSection";
 import { useTenant } from "@/app/providers/TenantProvider";
 import { useToast } from "@/app/providers/ToastProvider";
@@ -16,6 +27,7 @@ type TallerDraft = {
   nombre: string;
   ubicacion: string;
   valorHora: string;
+  arreglosNumeroOrdenInicial: string;
   whatsapp: string;
   instagram: string;
   facebook: string;
@@ -26,13 +38,104 @@ function draftFromTaller(taller: Taller): TallerDraft {
     nombre: taller.nombre ?? "",
     ubicacion: taller.ubicacion ?? "",
     valorHora: taller.valor_hora != null ? String(taller.valor_hora) : "0",
+    arreglosNumeroOrdenInicial:
+      taller.arreglos_numero_orden_inicial != null
+        ? String(taller.arreglos_numero_orden_inicial)
+        : "1",
     whatsapp: taller.whatsapp ?? "",
     instagram: taller.instagram ?? "",
     facebook: taller.facebook ?? "",
   };
 }
 
-const EMPTY_DRAFT: TallerDraft = { nombre: "", ubicacion: "", valorHora: "0", whatsapp: "", instagram: "", facebook: "" };
+const EMPTY_DRAFT: TallerDraft = {
+  nombre: "",
+  ubicacion: "",
+  valorHora: "0",
+  arreglosNumeroOrdenInicial: "1",
+  whatsapp: "",
+  instagram: "",
+  facebook: "",
+};
+
+const MAX_POSTGRES_INTEGER = 2_147_483_647;
+
+type OrdenInicialFeedback = {
+  kind: "info" | "error";
+  content: React.ReactNode;
+  blocksSubmit: boolean;
+};
+
+function getOrdenInicialFeedback(
+  rawValue: string,
+  currentInicial: number,
+  ultimo: number | null,
+): OrdenInicialFeedback | null {
+  const trimmed = rawValue.trim();
+  if (trimmed === "") {
+    return null;
+  }
+
+  const parsed = Number(trimmed);
+  if (
+    !Number.isFinite(parsed) ||
+    !Number.isInteger(parsed) ||
+    parsed < 1 ||
+    parsed > MAX_POSTGRES_INTEGER
+  ) {
+    return {
+      kind: "error",
+      content: "El número de orden inicial debe ser un entero mayor o igual a 1.",
+      blocksSubmit: true,
+    };
+  }
+
+  if (parsed === currentInicial) {
+    return null;
+  }
+
+  if (ultimo !== null && parsed <= ultimo) {
+    return {
+      kind: "error",
+      content: (
+        <>
+          No se puede cambiar al número <strong>#{parsed}</strong> porque debe ser mayor al último arreglo registrado
+          (<strong>#{ultimo}</strong>). Esto se prohíbe para evitar posibles duplicados en la numeración. Si lo desea,
+          debe contactarse con un administrador.
+        </>
+      ),
+      blocksSubmit: true,
+    };
+  }
+
+  const numeroActual = ultimo !== null ? Math.max(currentInicial, ultimo + 1) : currentInicial;
+  const detalle =
+    ultimo === null
+      ? "todavía no hay arreglos registrados en este taller, por lo que el próximo arreglo comenzará desde ese número."
+      : parsed === ultimo + 1
+        ? (
+            <>
+              el próximo arreglo continuará inmediatamente después del último arreglo (<strong>#{ultimo}</strong>).
+            </>
+          )
+        : (
+            <>
+              habrá un salto en la numeración desde el último arreglo (<strong>#{ultimo}</strong>) hasta el{" "}
+              <strong>#{parsed}</strong>.
+            </>
+          );
+
+  return {
+    kind: "info",
+    content: (
+      <>
+        El número actual es <strong>#{numeroActual}</strong>. Si lo cambias al número seleccionado (
+        <strong>#{parsed}</strong>), {detalle}
+      </>
+    ),
+    blocksSubmit: false,
+  };
+}
 
 const REDES_CAMPOS: Record<RedSocial, { label: string; placeholder: string; icon: React.ReactNode; prefix?: string }> = {
   whatsapp: {
@@ -57,6 +160,7 @@ export default function TalleresPage() {
   const {
     talleres,
     loading,
+    refreshTalleres,
     updateTaller,
     tallerSeleccionadoId,
     setTallerSeleccionadoId,
@@ -76,6 +180,12 @@ export default function TalleresPage() {
       setTallerSeleccionadoId(activeTallerId);
     }
   }, [activeTallerId, setTallerSeleccionadoId, tallerSeleccionadoId]);
+
+  useEffect(() => {
+    if (typeof refreshTalleres === "function") {
+      void refreshTalleres();
+    }
+  }, [refreshTalleres]);
 
   useEffect(() => {
     if (talleres.length > 0) {
@@ -119,6 +229,22 @@ export default function TalleresPage() {
       return;
     }
 
+    const numeroOrdenInicialRaw = draft.arreglosNumeroOrdenInicial.trim();
+    const numeroOrdenInicialNum = Number(numeroOrdenInicialRaw);
+    if (
+      numeroOrdenInicialRaw === "" ||
+      !Number.isFinite(numeroOrdenInicialNum) ||
+      !Number.isInteger(numeroOrdenInicialNum) ||
+      numeroOrdenInicialNum < 1 ||
+      numeroOrdenInicialNum > MAX_POSTGRES_INTEGER
+    ) {
+      toast.error(
+        "Error de validación",
+        "El número de orden inicial debe ser un entero mayor o igual a 1."
+      );
+      return;
+    }
+
     // Mismas reglas que la API: un valor vacío borra la red y la @ de Instagram no se guarda.
     const redes: Partial<Record<RedSocial, string | null>> = {};
     for (const red of REDES_SOCIALES) {
@@ -130,12 +256,29 @@ export default function TalleresPage() {
       redes[red] = normalized.value;
     }
 
+    const currentInicial = taller.arreglos_numero_orden_inicial ?? 1;
+    const ordenInicialFeedback = getOrdenInicialFeedback(
+      draft.arreglosNumeroOrdenInicial,
+      currentInicial,
+      taller.arreglos_ultimo_numero_orden ?? null,
+    );
+    if (ordenInicialFeedback?.blocksSubmit) {
+      toast.error(
+        "Error de validación",
+        "El número de orden inicial debe ser mayor al último arreglo registrado.",
+      );
+      return;
+    }
+
     setSavingId(taller.id);
     try {
       const { error } = await updateTaller(taller.id, {
         nombre: trimmedNombre,
         ubicacion: draft.ubicacion.trim(),
         valor_hora: valorHoraNum,
+        ...(numeroOrdenInicialNum !== currentInicial
+          ? { arreglos_numero_orden_inicial: numeroOrdenInicialNum }
+          : {}),
         ...redes,
       });
 
@@ -179,6 +322,21 @@ export default function TalleresPage() {
               const taller = currentTaller;
               const draft = drafts[taller.id] ?? draftFromTaller(taller);
               const isSaving = savingId === taller.id;
+              const currentInicial = taller.arreglos_numero_orden_inicial ?? 1;
+              const ultimoArregloNumero = taller.arreglos_ultimo_numero_orden ?? null;
+              const ordenInicialFeedback = getOrdenInicialFeedback(
+                draft.arreglosNumeroOrdenInicial,
+                currentInicial,
+                ultimoArregloNumero,
+              );
+              const ultimoArregloTooltipContent =
+                ultimoArregloNumero !== null
+                  ? (
+                      <>
+                        Último arreglo emitido: <strong>#{ultimoArregloNumero}</strong>
+                      </>
+                    )
+                  : "Todavía no hay arreglos emitidos en este taller.";
 
               return (
                 <section
@@ -267,7 +425,84 @@ export default function TalleresPage() {
                             style={styles.input}
                           />
                         </div>
+
+                        <div style={styles.field}>
+                          <div style={styles.labelRow}>
+                            <label htmlFor={`numero-orden-inicial-${taller.id}`} style={styles.label}>
+                              N° de orden inicial (arreglos)
+                            </label>
+                            <Tooltip
+                              content={ultimoArregloTooltipContent}
+                              placement="top"
+                              trigger="both"
+                              dataTestId="taller-numero-orden-tooltip"
+                            >
+                              <button
+                                type="button"
+                                aria-label="Información sobre el último arreglo emitido"
+                                data-testid="taller-numero-orden-info"
+                                style={styles.infoTriggerButton}
+                              >
+                                <Info size={14} color={COLOR.ACCENT.PRIMARY} aria-hidden="true" />
+                              </button>
+                            </Tooltip>
+                          </div>
+                          <input
+                            id={`numero-orden-inicial-${taller.id}`}
+                            type="number"
+                            min="1"
+                            max={MAX_POSTGRES_INTEGER}
+                            step="1"
+                            inputMode="numeric"
+                            required
+                            disabled={isSaving}
+                            value={draft.arreglosNumeroOrdenInicial}
+                            onChange={(e) =>
+                              handleFieldChange(taller.id, "arreglosNumeroOrdenInicial", e.target.value)
+                            }
+                            placeholder="1"
+                            style={{
+                              ...styles.input,
+                              ...(ordenInicialFeedback?.kind === "error"
+                                ? { border: `1px solid ${COLOR.SEMANTIC.DANGER}` }
+                                : ordenInicialFeedback?.kind === "info"
+                                  ? { border: `1px solid ${COLOR.ACCENT.PRIMARY}` }
+                                  : {}),
+                            }}
+                            data-testid="taller-numero-orden-inicial"
+                          />
+                        </div>
                       </div>
+
+                      {ordenInicialFeedback ? (
+                        <div
+                          role={ordenInicialFeedback.kind === "error" ? "alert" : "status"}
+                          data-testid="taller-numero-orden-feedback"
+                          data-status={ordenInicialFeedback.kind}
+                          style={
+                            ordenInicialFeedback.kind === "error"
+                              ? styles.fieldErrorAlert
+                              : styles.fieldInfoAlert
+                          }
+                        >
+                          {ordenInicialFeedback.kind === "error" ? (
+                            <AlertCircle
+                              size={16}
+                              color={COLOR.SEMANTIC.DANGER}
+                              style={{ flexShrink: 0, marginTop: 1 }}
+                              aria-hidden="true"
+                            />
+                          ) : (
+                            <Info
+                              size={16}
+                              color={COLOR.ACCENT.PRIMARY}
+                              style={{ flexShrink: 0, marginTop: 1 }}
+                              aria-hidden="true"
+                            />
+                          )}
+                          <span>{ordenInicialFeedback.content}</span>
+                        </div>
+                      ) : null}
 
                       <fieldset style={styles.fieldset}>
                         <legend style={styles.legend}>
@@ -310,7 +545,7 @@ export default function TalleresPage() {
                       <div style={styles.actionRow}>
                         <Button
                           text={isSaving ? "Guardando..." : "Guardar cambios"}
-                          disabled={isSaving}
+                          disabled={isSaving || Boolean(ordenInicialFeedback?.blocksSubmit)}
                           icon={
                             isSaving ? (
                               <Loader2 size={16} className="animate-spin" />
@@ -435,6 +670,50 @@ const styles = {
     fontSize: 13,
     fontWeight: 500,
     color: COLOR.TEXT.SECONDARY,
+  },
+  labelRow: {
+    display: "flex",
+    alignItems: "center",
+    gap: 6,
+  },
+  infoTriggerButton: {
+    display: "inline-flex",
+    alignItems: "center",
+    justifyContent: "center",
+    padding: 0,
+    border: "none",
+    background: "transparent",
+    cursor: "pointer",
+    lineHeight: 1,
+  },
+  fieldInfoAlert: {
+    display: "flex",
+    alignItems: "flex-start",
+    gap: 8,
+    width: "100%",
+    boxSizing: "border-box" as const,
+    padding: "10px 12px",
+    borderRadius: 8,
+    background: COLOR.BACKGROUND.INFO_TINT,
+    border: `1px solid ${COLOR.BORDER.SUBTLE}`,
+    color: COLOR.TEXT.PRIMARY,
+    fontSize: 12.5,
+    lineHeight: 1.4,
+  },
+  fieldErrorAlert: {
+    display: "flex",
+    alignItems: "flex-start",
+    gap: 8,
+    width: "100%",
+    boxSizing: "border-box" as const,
+    padding: "10px 12px",
+    borderRadius: 8,
+    background: COLOR.BACKGROUND.DANGER_TINT,
+    border: `1px solid ${COLOR.SEMANTIC.DANGER}33`,
+    color: COLOR.SEMANTIC.DANGER,
+    fontSize: 12.5,
+    lineHeight: 1.4,
+    fontWeight: 500,
   },
   required: {
     color: REQUIRED_ICON_COLOR,

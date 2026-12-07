@@ -22,6 +22,7 @@ export type TenantContextValue = {
   talleres: Taller[];
   tallerSeleccionadoId: string;
   setTallerSeleccionadoId: (id: string) => void;
+  refreshTalleres: () => Promise<Taller[]>;
   updateTaller: (id: string, patch: UpdateTallerPatch) => Promise<UpdateTallerResponse>;
   uploadTenantLogo: (file: File) => Promise<UpdateTenantLogoResponse>;
   deleteTenantLogo: () => Promise<UpdateTenantLogoResponse>;
@@ -140,13 +141,14 @@ export function TenantProvider({
       talleres,
       tallerSeleccionadoId,
       setTallerSeleccionadoId,
+      refreshTalleres: fetchAll,
       updateTaller,
       uploadTenantLogo,
       deleteTenantLogo,
       hasPermission,
       canAccessPath,
     }),
-    [loading, tenantName, tenantLogoPath, tenantLogoUrl, talleres, tallerSeleccionadoId, updateTaller, uploadTenantLogo, deleteTenantLogo, hasPermission, canAccessPath],
+    [loading, tenantName, tenantLogoPath, tenantLogoUrl, talleres, tallerSeleccionadoId, fetchAll, updateTaller, uploadTenantLogo, deleteTenantLogo, hasPermission, canAccessPath],
   );
 
   return <TenantContext.Provider value={value}>{children}</TenantContext.Provider>;

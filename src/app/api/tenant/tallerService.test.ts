@@ -4,23 +4,42 @@ import { tenantService } from "./tallerService";
 
 describe("tenantService", () => {
   describe("getTalleres", () => {
-    it("obtiene la lista de talleres incluyendo valor_hora", async () => {
+    it("obtiene la lista de talleres incluyendo valor_hora y arreglos_ultimo_numero_orden", async () => {
       const mockTalleres = [
         { id: "tal-1", nombre: "Taller Central", ubicacion: "Calle 1", valor_hora: 12000 },
         { id: "tal-2", nombre: "Taller Norte", ubicacion: "Calle 2", valor_hora: 15000 },
       ];
 
+      const maybeSingleMock = vi
+        .fn()
+        .mockResolvedValueOnce({ data: { numero_orden: 42 }, error: null })
+        .mockResolvedValueOnce({ data: null, error: null });
+      const limitMock = vi.fn().mockReturnValue({ maybeSingle: maybeSingleMock });
+      const orderMock = vi.fn().mockReturnValue({ limit: limitMock });
+      const eqMock = vi.fn().mockReturnValue({ order: orderMock });
+
       const supabase = {
-        from: vi.fn().mockReturnValue({
-          select: vi.fn().mockResolvedValue({ data: mockTalleres, error: null }),
+        from: vi.fn((table: string) => {
+          if (table === "talleres") {
+            return {
+              select: vi.fn().mockResolvedValue({ data: mockTalleres, error: null }),
+            };
+          }
+          return {
+            select: vi.fn().mockReturnValue({ eq: eqMock }),
+          };
         }),
       } as unknown as SupabaseClient;
 
       const result = await tenantService.getTalleres(supabase);
 
       expect(supabase.from).toHaveBeenCalledWith("talleres");
+      expect(supabase.from).toHaveBeenCalledWith("arreglos");
       expect(result.error).toBeNull();
-      expect(result.data).toEqual(mockTalleres);
+      expect(result.data).toEqual([
+        { ...mockTalleres[0], arreglos_ultimo_numero_orden: 42 },
+        { ...mockTalleres[1], arreglos_ultimo_numero_orden: null },
+      ]);
     });
 
     it("retorna error cuando falla la consulta en Supabase", async () => {
@@ -66,7 +85,9 @@ describe("tenantService", () => {
       expect(supabase.from).toHaveBeenCalledWith("talleres");
       expect(updateMock).toHaveBeenCalledWith(patch);
       expect(eqMock).toHaveBeenCalledWith("id", "tal-1");
-      expect(selectMock).toHaveBeenCalledWith("id, nombre, ubicacion, valor_hora, whatsapp, instagram, facebook");
+      expect(selectMock).toHaveBeenCalledWith(
+        "id, nombre, ubicacion, valor_hora, whatsapp, instagram, facebook, arreglos_numero_orden_inicial",
+      );
       expect(result.error).toBeNull();
       expect(result.data).toEqual(updatedTaller);
     });

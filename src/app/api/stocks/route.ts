@@ -50,6 +50,7 @@ export async function POST(req: Request) {
     cantidad: typeof body.cantidad === "number" ? body.cantidad : 0,
     stock_minimo: typeof body.stock_minimo === "number" ? body.stock_minimo : 0,
     stock_maximo: typeof body.stock_maximo === "number" ? body.stock_maximo : 0,
+    ubicacion: typeof body.ubicacion === "string" ? body.ubicacion.trim() || null : null,
   };
 
   try {

@@ -26,6 +26,7 @@ export default function ProductosTable({
       <Table.Header>
         <Table.Head>Producto</Table.Head>
         <Table.Head>Categoría</Table.Head>
+        {tallerId ? <Table.Head>Ubicación</Table.Head> : null}
         <Table.Head align="right">Precio</Table.Head>
         <Table.Head align="right">Costo</Table.Head>
         <Table.Head align="right">Físico</Table.Head>
@@ -39,6 +40,9 @@ export default function ProductosTable({
           const stockSummary = getProductoStockSummary(producto, tallerId);
           const categorias = producto.categorias ?? [];
           const categoriaText = categorias.join(", ");
+          const tallerUbicacion = tallerId
+            ? (producto.stocks ?? []).find((s) => s.tallerId === tallerId)?.ubicacion?.trim() || null
+            : null;
 
           return (
             <Table.Row
@@ -72,6 +76,17 @@ export default function ProductosTable({
                   <span css={styles.mutedText}>—</span>
                 )}
               </Table.Cell>
+              {tallerId ? (
+                <Table.Cell data-testid={`row-ubicacion-${producto.id}`}>
+                  {tallerUbicacion ? (
+                    <span css={styles.ubicacionText} title={tallerUbicacion}>
+                      {tallerUbicacion}
+                    </span>
+                  ) : (
+                    <span css={styles.mutedText}>—</span>
+                  )}
+                </Table.Cell>
+              ) : null}
               <Table.Cell align="right" css={styles.precioText}>
                 {formatArs(producto.precioUnitario, {
                   maxDecimals: 0,
@@ -160,6 +175,16 @@ const styles = {
   }),
   mutedText: css({
     color: COLOR.TEXT.TERTIARY,
+  }),
+  ubicacionText: css({
+    display: "inline-block",
+    fontSize: 13,
+    color: COLOR.TEXT.SECONDARY,
+    maxWidth: 180,
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+    whiteSpace: "nowrap",
+    verticalAlign: "bottom",
   }),
   precioText: css({
     fontWeight: 700,

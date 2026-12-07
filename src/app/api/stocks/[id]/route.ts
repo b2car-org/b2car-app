@@ -37,10 +37,13 @@ export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: 
   const body: UpdateStockRequest | null = await req.json().catch(() => null);
   if (!body) return Response.json({ data: null, error: "JSON inválido" } satisfies UpdateStockResponse, { status: 400 });
 
-  const patch: Partial<Pick<StockRow, "cantidad" | "stock_minimo" | "stock_maximo">> = {};
+  const patch: Partial<Pick<StockRow, "cantidad" | "stock_minimo" | "stock_maximo" | "ubicacion">> = {};
   if (body.cantidad !== undefined) patch.cantidad = body.cantidad;
   if (body.stock_minimo !== undefined) patch.stock_minimo = body.stock_minimo;
   if (body.stock_maximo !== undefined) patch.stock_maximo = body.stock_maximo;
+  if (body.ubicacion !== undefined) {
+    patch.ubicacion = typeof body.ubicacion === "string" ? body.ubicacion.trim() || null : null;
+  }
 
   const { data: updated, error } = await stocksService.updateById(supabase, id, patch);
   if (error === ServiceError.NotFound || !updated) {

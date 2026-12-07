@@ -4,6 +4,8 @@ CREATE FUNCTION public.set_arreglo_numero_orden()
   SECURITY DEFINER
   SET search_path TO 'public'
   AS $function$
+DECLARE
+  v_numero_inicial integer := 1;
 BEGIN
   IF TG_OP = 'INSERT' THEN
     IF NEW.tenant_id IS NULL THEN
@@ -15,13 +17,29 @@ BEGIN
     END IF;
 
     IF NEW.numero_orden IS NULL THEN
-      -- Bloqueo consultivo a nivel de transacción por tenant para evitar colisiones concurrentes (64-bit bigint)
-      PERFORM pg_advisory_xact_lock(hashtextextended('arreglos_numero_orden_' || NEW.tenant_id::text, 0));
+      IF NEW.taller_id IS NOT NULL THEN
+        PERFORM pg_advisory_xact_lock(hashtextextended('arreglos_numero_orden_taller_' || NEW.taller_id::text, 0));
 
-      SELECT coalesce(max(numero_orden), 0) + 1
-        INTO NEW.numero_orden
-        FROM public.arreglos
-       WHERE tenant_id = NEW.tenant_id;
+        SELECT coalesce(t.arreglos_numero_orden_inicial, 1)
+          INTO v_numero_inicial
+          FROM public.talleres t
+         WHERE t.id = NEW.taller_id;
+
+        v_numero_inicial := greatest(coalesce(v_numero_inicial, 1), 1);
+
+        SELECT greatest(coalesce(max(numero_orden), 0) + 1, v_numero_inicial)
+          INTO NEW.numero_orden
+          FROM public.arreglos
+         WHERE taller_id = NEW.taller_id;
+      ELSE
+        PERFORM pg_advisory_xact_lock(hashtextextended('arreglos_numero_orden_tenant_' || NEW.tenant_id::text, 0));
+
+        SELECT coalesce(max(numero_orden), 0) + 1
+          INTO NEW.numero_orden
+          FROM public.arreglos
+         WHERE tenant_id = NEW.tenant_id
+           AND taller_id IS NULL;
+      END IF;
     END IF;
   ELSIF TG_OP = 'UPDATE' THEN
     IF NEW.numero_orden IS NULL THEN

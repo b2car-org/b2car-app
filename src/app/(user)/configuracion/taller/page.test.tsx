@@ -4,6 +4,7 @@ import TalleresPage from "./page";
 import type { Taller } from "@/model/types";
 
 const mockUpdateTaller = vi.fn();
+const mockRefreshTalleres = vi.fn();
 const mockUploadTenantLogo = vi.fn();
 const mockDeleteTenantLogo = vi.fn();
 const mockToastSuccess = vi.fn();
@@ -22,6 +23,7 @@ vi.mock("@/app/providers/TenantProvider", () => ({
     tenantLogoPath: mockTenantLogoPath,
     talleres: mockTalleres,
     loading: mockLoading,
+    refreshTalleres: mockRefreshTalleres,
     updateTaller: mockUpdateTaller,
     uploadTenantLogo: mockUploadTenantLogo,
     deleteTenantLogo: mockDeleteTenantLogo,
@@ -69,6 +71,7 @@ describe("TalleresPage", () => {
     mockTalleres = [];
     mockLoading = false;
     mockSelectedTallerId = "";
+    mockRefreshTalleres.mockResolvedValue([]);
   });
 
   it("muestra spinner mientras carga y no hay talleres", () => {
@@ -319,5 +322,165 @@ describe("TalleresPage", () => {
       URL.createObjectURL = originalCreateObjectURL;
       URL.revokeObjectURL = originalRevokeObjectURL;
     }
+  });
+
+  it("permite configurar el número de orden inicial de arreglos dentro del taller", async () => {
+    mockTalleres = [
+      {
+        id: "tal-1",
+        nombre: "Taller Principal",
+        ubicacion: "Av. Belgrano 100",
+        valor_hora: 14000,
+        arreglos_numero_orden_inicial: 1,
+      },
+    ];
+    mockUpdateTaller.mockResolvedValue({ data: null, error: null });
+
+    render(<TalleresPage />);
+
+    const numeroInput = screen.getByTestId("taller-numero-orden-inicial");
+    expect(numeroInput).toHaveValue(1);
+
+    fireEvent.change(numeroInput, { target: { value: "500" } });
+    fireEvent.click(screen.getByRole("button", { name: /Guardar cambios/i }));
+
+    await waitFor(() => {
+      expect(mockUpdateTaller).toHaveBeenCalledWith("tal-1", {
+        nombre: "Taller Principal",
+        ubicacion: "Av. Belgrano 100",
+        valor_hora: 14000,
+        arreglos_numero_orden_inicial: 500,
+        whatsapp: null,
+        instagram: null,
+        facebook: null,
+      });
+    });
+  });
+
+  it("oculta el mensaje por defecto cuando el número de orden inicial no se modifica", () => {
+    mockTalleres = [
+      {
+        id: "tal-1",
+        nombre: "Taller Principal",
+        ubicacion: "Av. Belgrano 100",
+        valor_hora: 14000,
+        arreglos_numero_orden_inicial: 1,
+      },
+    ];
+
+    render(<TalleresPage />);
+
+    expect(
+      screen.queryByText(/Por defecto 1\. Si ya hay arreglos, debe ser mayor al último emitido\./i),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByTestId("taller-numero-orden-feedback")).not.toBeInTheDocument();
+  });
+
+  it("muestra advertencia con número actual, último arreglo y salto al número seleccionado al modificar a un valor mayor", () => {
+    mockTalleres = [
+      {
+        id: "tal-1",
+        nombre: "Taller Principal",
+        ubicacion: "Av. Belgrano 100",
+        valor_hora: 14000,
+        arreglos_numero_orden_inicial: 10,
+        arreglos_ultimo_numero_orden: 42,
+      },
+    ];
+
+    render(<TalleresPage />);
+
+    const numeroInput = screen.getByTestId("taller-numero-orden-inicial");
+    fireEvent.change(numeroInput, { target: { value: "500" } });
+
+    const feedback = screen.getByTestId("taller-numero-orden-feedback");
+    expect(feedback).toHaveAttribute("data-status", "info");
+    expect(feedback).toHaveStyle({ width: "100%" });
+    expect(feedback).toHaveTextContent(/actual es #43/i);
+    expect(feedback).toHaveTextContent(/#42/);
+    expect(feedback).toHaveTextContent(/#500/);
+    expect(feedback).toHaveTextContent(/salto/i);
+    expect(feedback.querySelectorAll("strong").length).toBeGreaterThanOrEqual(4);
+  });
+
+  it("muestra error e impide guardar cuando el nuevo número es menor al último arreglo en la base de datos", () => {
+    mockTalleres = [
+      {
+        id: "tal-1",
+        nombre: "Taller Principal",
+        ubicacion: "Av. Belgrano 100",
+        valor_hora: 14000,
+        arreglos_numero_orden_inicial: 10,
+        arreglos_ultimo_numero_orden: 42,
+      },
+    ];
+
+    render(<TalleresPage />);
+
+    const numeroInput = screen.getByTestId("taller-numero-orden-inicial");
+    fireEvent.change(numeroInput, { target: { value: "30" } });
+
+    const feedback = screen.getByTestId("taller-numero-orden-feedback");
+    expect(feedback).toHaveAttribute("data-status", "error");
+    expect(feedback).toHaveTextContent(/no se puede/i);
+    expect(feedback).toHaveTextContent(/#42/);
+    expect(feedback).toHaveTextContent(/esto se prohíbe para evitar posibles duplicados en la numeración/i);
+    expect(feedback).toHaveTextContent(/administrador/i);
+    expect(feedback.querySelectorAll("strong").length).toBeGreaterThanOrEqual(2);
+
+    const submitButton = screen.getByRole("button", { name: /Guardar cambios/i });
+    expect(submitButton).toBeDisabled();
+    fireEvent.click(submitButton);
+    expect(mockUpdateTaller).not.toHaveBeenCalled();
+  });
+
+  it("muestra error e impide guardar cuando el nuevo número es igual al último arreglo en la base de datos", () => {
+    mockTalleres = [
+      {
+        id: "tal-1",
+        nombre: "Taller Principal",
+        ubicacion: "Av. Belgrano 100",
+        valor_hora: 14000,
+        arreglos_numero_orden_inicial: 10,
+        arreglos_ultimo_numero_orden: 42,
+      },
+    ];
+
+    render(<TalleresPage />);
+
+    fireEvent.change(screen.getByTestId("taller-numero-orden-inicial"), { target: { value: "42" } });
+
+    const feedback = screen.getByTestId("taller-numero-orden-feedback");
+    expect(feedback).toHaveAttribute("data-status", "error");
+    expect(feedback).toHaveTextContent(/#42/);
+    expect(feedback).toHaveTextContent(/esto se prohíbe para evitar posibles duplicados en la numeración/i);
+    expect(feedback).toHaveTextContent(/administrador/i);
+
+    const submitButton = screen.getByRole("button", { name: /Guardar cambios/i });
+    expect(submitButton).toBeDisabled();
+    fireEvent.click(submitButton);
+    expect(mockUpdateTaller).not.toHaveBeenCalled();
+  });
+
+  it("muestra un tooltip junto al nombre del campo con el número del último arreglo emitido", async () => {
+    mockTalleres = [
+      {
+        id: "tal-1",
+        nombre: "Taller Principal",
+        ubicacion: "Av. Belgrano 100",
+        valor_hora: 14000,
+        arreglos_numero_orden_inicial: 1,
+        arreglos_ultimo_numero_orden: 42,
+      },
+    ];
+
+    render(<TalleresPage />);
+
+    const infoButton = screen.getByTestId("taller-numero-orden-info");
+    fireEvent.click(infoButton);
+
+    const tooltip = await screen.findByTestId("taller-numero-orden-tooltip");
+    expect(tooltip).toHaveTextContent(/Último arreglo emitido:\s*#42/i);
+    expect(tooltip.querySelector("strong")).toHaveTextContent("#42");
   });
 });

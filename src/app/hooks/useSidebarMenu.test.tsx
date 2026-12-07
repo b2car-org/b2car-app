@@ -36,8 +36,6 @@ afterEach(() => {
   state.pro = true;
   state.role = UserRole.Admin;
   state.permissions = null;
-  state.talleres = [];
-  state.tallerSeleccionadoId = "";
 });
 
 describe("useSidebarMenu", () => {

@@ -98,6 +98,7 @@ describe("/api/productos/[id]", () => {
       cantidad_disponible: 7,
       stock_minimo: 5,
       stock_maximo: 20,
+      ubicacion: null,
       created_at: "2026-01-01T00:00:00Z",
       updated_at: "2026-01-02T00:00:00Z",
     });

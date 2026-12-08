@@ -19,17 +19,20 @@ const columnas = {
   venta: { header: CAMPOS_CATALOGO.venta, key: "venta", numFmt: moneda },
 } satisfies Record<CampoCatalogo, ExcelColumnDef>;
 
-function normalizarFila(fila: FilaCatalogo, proveedor: boolean) {
+function normalizarFila(fila: FilaCatalogo, proveedor: boolean, cotizacionVenta?: number) {
   const normalizada: Record<string, string | number | string[]> = { s: fila.s, r: fila.r };
   for (const campo of camposCatalogo(proveedor)) {
     const dato = fila[campo];
     if (dato === undefined || String(dato).trim() === "") continue;
     if (campo === "compra" || campo === "venta") {
       const importe = parsearMontoCatalogo(dato);
-      if (!Number.isFinite(importe) || importe < 0) {
+      const importeEnPesos = campo === "venta" && cotizacionVenta !== undefined
+        ? Math.round(importe * cotizacionVenta * 100) / 100
+        : importe;
+      if (!Number.isFinite(importeEnPesos) || importe < 0) {
         normalizada.error = `${CAMPOS_CATALOGO[campo]} debe ser un número no negativo.`;
       } else {
-        normalizada[campo] = importe;
+        normalizada[campo] = importeEnPesos;
       }
     } else if (campo === "categorias") {
       const categorias = leerCategorias(String(dato));
@@ -68,7 +71,7 @@ export function createCatalogoService(repo = catalogoRepository) {
       const hayCosto = lote.filas.some((fila) => fila.compra !== undefined && String(fila.compra).trim() !== "");
       const monedaCosto = hayCosto ? lote.moneda : "ARS";
       return repo.importar<RevisionCatalogo | ResultadoCatalogo>(supabase, {
-        p_proveedor: lote.proveedorId, p_filas: lote.filas.map((fila) => normalizarFila(fila, lote.proveedorId !== null)),
+        p_proveedor: lote.proveedorId, p_filas: lote.filas.map((fila) => normalizarFila(fila, lote.proveedorId !== null, lote.cotizacionVenta)),
         p_moneda: monedaCosto, p_cotizacion: monedaCosto === "USD" ? lote.cotizacion ?? null : null,
         p_clave: confirmacion?.clave ?? null, p_revisiones: confirmacion?.revisiones ?? null,
       });

@@ -38,6 +38,49 @@ const TAMANO_MODAL = {
   backgroundColor: "var(--color-background-secondary)",
 } as const;
 
+function useMonedaPrecio(proveedorId: string | null, columnaActiva: boolean) {
+  const [moneda, setMoneda] = useState<"ARS" | "USD">("ARS");
+  const [cotizacion, setCotizacion] = useState("");
+  const [aviso, setAviso] = useState("");
+  const editada = useRef(false);
+  const usandoUsd = columnaActiva && moneda === "USD";
+
+  useEffect(() => {
+    if (!usandoUsd || editada.current) return;
+    const controller = new AbortController();
+    catalogoProductosClient.cotizacion(proveedorId, controller.signal).then((data) => {
+      if (controller.signal.aborted || editada.current) return;
+      setCotizacion(String(data.venta).replace(".", ","));
+      setAviso("");
+    }).catch(() => {
+      if (!controller.signal.aborted && !editada.current) setAviso("DolarApi no está disponible. Ingresá la cotización manualmente.");
+    });
+    return () => controller.abort();
+  }, [proveedorId, usandoUsd]);
+
+  return {
+    moneda, setMoneda, cotizacion, aviso, usandoUsd,
+    editarCotizacion(valor: string) {
+      editada.current = true;
+      setAviso("");
+      setCotizacion(valor);
+    },
+    reiniciar() {
+      editada.current = false;
+      setMoneda("ARS");
+      setCotizacion("");
+      setAviso("");
+    },
+  };
+}
+
+function cotizacionImportada(precio: ReturnType<typeof useMonedaPrecio>, nombre: string) {
+  if (!precio.usandoUsd) return undefined;
+  const valor = parsearMontoCatalogo(precio.cotizacion);
+  if (!Number.isFinite(valor) || valor <= 0) throw new Error(`Ingresá una cotización válida mayor que cero para ${nombre}.`);
+  return valor;
+}
+
 export default function CatalogoImportacionModal({ proveedor, onClose }: {
   proveedor?: Proveedor; onClose: (guardado: boolean) => void;
 }) {
@@ -52,10 +95,6 @@ export default function CatalogoImportacionModal({ proveedor, onClose }: {
   const [hoja, setHoja] = useState(0);
   const [todas, setTodas] = useState(false);
   const [mapeo, setMapeo] = useState<MapeoCatalogo>({});
-  const [moneda, setMoneda] = useState<"ARS" | "USD">("ARS");
-  const [cotizacion, setCotizacion] = useState("");
-  const [avisoCotizacion, setAvisoCotizacion] = useState("");
-  const editoCotizacion = useRef(false);
   const [vista, setVista] = useState<Vista | null>(null);
   const [resultado, setResultado] = useState<ResultadoCatalogo | null>(null);
   const [costos, setCostos] = useState<CostoCopiable[] | null>(null);
@@ -65,7 +104,8 @@ export default function CatalogoImportacionModal({ proveedor, onClose }: {
   const [ocupado, setOcupado] = useState(false);
   const [error, setError] = useState("");
   const [requiereRevision, setRequiereRevision] = useState(false);
-  const usandoUsd = !vista && mapeo.compra !== undefined && moneda === "USD";
+  const compra = useMonedaPrecio(proveedorId, !vista && mapeo.compra !== undefined);
+  const venta = useMonedaPrecio(proveedorId, !vista && mapeo.venta !== undefined);
   const mismaFila = useMemo(() => hojas.length > 1 && hojas.every((item) => item.firma === hojas[0].firma), [hojas]);
   const hojaActual = hojas[hoja];
   const puedeRevisar = Boolean(mapeo.codigo || (esProveedor && mapeo.codigoProveedor));
@@ -79,28 +119,13 @@ export default function CatalogoImportacionModal({ proveedor, onClose }: {
     }),
   ], [hojaActual]);
 
-  useEffect(() => {
-    if (!usandoUsd || editoCotizacion.current) return;
-    const controller = new AbortController();
-    catalogoProductosClient.cotizacion(proveedorId, controller.signal).then((data) => {
-      if (controller.signal.aborted || editoCotizacion.current) return;
-      setCotizacion(String(data.venta).replace(".", ","));
-      setAvisoCotizacion("");
-    }).catch(() => {
-      if (!controller.signal.aborted && !editoCotizacion.current) setAvisoCotizacion("DolarApi no está disponible. Ingresá la cotización manualmente.");
-    });
-    return () => controller.abort();
-  }, [proveedorId, usandoUsd]);
-
   async function abrir(file: File) {
     setError("");
     setArchivo(file.name);
     setHojas([]);
     setMapeo({});
-    setMoneda("ARS");
-    setCotizacion("");
-    setAvisoCotizacion("");
-    editoCotizacion.current = false;
+    compra.reiniciar();
+    venta.reiniciar();
     setOcupado(true);
     try {
       const disponibles = await abrirCatalogo(file);
@@ -133,12 +158,10 @@ export default function CatalogoImportacionModal({ proveedor, onClose }: {
       const seleccionadas = todas ? hojas : [hojaActual];
       const lote: LoteCatalogo = {
         proveedorId, hojas: seleccionadas.map((item) => item.hoja.name), filas: extraerFilas(seleccionadas, mapeo, esProveedor),
-        moneda: mapeo.compra === undefined ? "ARS" : moneda,
+        moneda: compra.usandoUsd ? "USD" : "ARS",
+        cotizacion: cotizacionImportada(compra, CAMPOS_CATALOGO.compra),
+        cotizacionVenta: cotizacionImportada(venta, CAMPOS_CATALOGO.venta),
       };
-      if (lote.moneda === "USD") {
-        lote.cotizacion = parsearMontoCatalogo(cotizacion);
-        if (!Number.isFinite(lote.cotizacion) || lote.cotizacion <= 0) throw new Error("Ingresá una cotización válida mayor que cero.");
-      }
       const revision = await catalogoProductosClient.enviar<RevisionCatalogo>({ ...lote, accion: "revisar" });
       setVista({ lote, revision, clave: generateUuidV4() });
       setRequiereRevision(false);
@@ -301,11 +324,13 @@ const cerrar = () => { if (!ocupado) onClose(resultado !== null); };
                     <span>Campo a completar</span><span>Columna del Excel</span>
                   </div>
                   {campos.map((campo) => {
-                    const esCompra = campo === "compra";
-                    const configuraCosto = esCompra && mapeo.compra !== undefined;
+                    const precio = campo === "compra" ? compra : campo === "venta" ? venta : undefined;
+                    const configuraPrecio = precio && mapeo[campo] !== undefined;
+                    const controlId = `${id}-${campo}`;
+                    const avisoId = `${controlId}-cotizacion-ayuda`;
 
                     return (
-                      <div key={campo} role={esCompra ? "group" : undefined} aria-label={esCompra ? "Asignación de Precio Compra" : undefined}
+                      <div key={campo} role={precio ? "group" : undefined} aria-label={precio ? `Asignación de ${CAMPOS_CATALOGO[campo]}` : undefined}
                         className="grid min-w-0 items-end gap-y-1 border-[var(--color-border-subtle)] px-3 py-2 not-first:border-t sm:grid-cols-[minmax(9rem,1fr)_2fr] sm:gap-x-3">
                         <label htmlFor={`${id}-${campo}`} className="text-sm font-medium sm:flex sm:min-h-[38px] sm:items-center">
                           {CAMPOS_CATALOGO[campo]}
@@ -313,42 +338,39 @@ const cerrar = () => { if (!ocupado) onClose(resultado !== null); };
                         <div className="flex min-w-0 flex-wrap items-end gap-2">
                           <div className="min-w-22 flex-1">
                             <Dropdown id={`${id}-${campo}`} options={opcionesColumnas} value={String(mapeo[campo] ?? "")}
-                              disabled={ocupado} style={SELECT_ESTILO} wrapOptions dropdownWidth={configuraCosto ? 260 : undefined}
+                              disabled={ocupado} style={SELECT_ESTILO} wrapOptions dropdownWidth={configuraPrecio ? 260 : undefined}
                               onChange={(valor) => {
                                 setMapeo((prev) => ({ ...prev, [campo]: valor ? Number(valor) : undefined }));
                                 setError("");
                               }} />
                           </div>
-                          {configuraCosto && (
+                          {configuraPrecio && (
                             <div className="flex items-end gap-2">
                               <div className="grid w-19 gap-1 md:w-28">
-                                <label htmlFor={`${id}-moneda`} className="text-xs font-medium">Moneda</label>
-                                <Dropdown id={`${id}-moneda`} ariaLabel="Moneda del costo" options={MONEDAS} value={moneda} disabled={ocupado}
-                                  style={SELECT_ESTILO} dropdownWidth={130} onChange={(valor) => setMoneda(valor === "USD" ? "USD" : "ARS")} />
+                                <label htmlFor={`${controlId}-moneda`} className="text-xs font-medium">Moneda</label>
+                                <Dropdown id={`${controlId}-moneda`} ariaLabel={campo === "compra" ? "Moneda del costo" : "Moneda de venta"}
+                                  options={MONEDAS} value={precio.moneda} disabled={ocupado}
+                                  style={SELECT_ESTILO} dropdownWidth={130} onChange={(valor) => precio.setMoneda(valor === "USD" ? "USD" : "ARS")} />
                               </div>
-                              {usandoUsd && (
+                              {precio.usandoUsd && (
                                 <div className="grid w-23 gap-1 md:w-40">
-                                  <label htmlFor={`${id}-cotizacion`} className="text-xs font-medium">
+                                  <label htmlFor={`${controlId}-cotizacion`} className="text-xs font-medium">
                                     Cotización<span className="hidden md:inline"> (ARS por USD)</span>
                                   </label>
                                   <div className="rounded-lg focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-[var(--color-accent-primary)]">
-                                    <IconInput id={`${id}-cotizacion`} aria-label="Cotización (ARS por USD)"
-                                      aria-describedby={avisoCotizacion ? `${id}-cotizacion-ayuda` : undefined} type="text" inputMode="decimal"
-                                      value={cotizacion} disabled={ocupado} wrapperStyle={{ height: 38 }}
-                                      onChange={(e) => {
-                                        editoCotizacion.current = true;
-                                        setAvisoCotizacion("");
-                                        setCotizacion(e.target.value);
-                                      }} />
+                                    <IconInput id={`${controlId}-cotizacion`} aria-label={campo === "compra" ? "Cotización (ARS por USD)" : "Cotización de venta (ARS por USD)"}
+                                      aria-describedby={precio.aviso ? avisoId : undefined} type="text" inputMode="decimal"
+                                      value={precio.cotizacion} disabled={ocupado} wrapperStyle={{ height: 38 }}
+                                      onChange={(e) => precio.editarCotizacion(e.target.value)} />
                                   </div>
                                 </div>
                               )}
                             </div>
                           )}
                         </div>
-                        {configuraCosto && usandoUsd && avisoCotizacion && (
-                          <p id={`${id}-cotizacion-ayuda`} role="status" className="text-xs text-[var(--color-text-secondary)] sm:col-start-2">
-                            {avisoCotizacion}
+                        {configuraPrecio && precio.usandoUsd && precio.aviso && (
+                          <p id={avisoId} role="status" className="text-xs text-[var(--color-text-secondary)] sm:col-start-2">
+                            {precio.aviso}
                           </p>
                         )}
                       </div>

@@ -124,7 +124,10 @@ export function CatalogoRevision({ revision, lote, disabled }: {
         </p>
       )}
       {lote.moneda === "USD" && lote.cotizacion !== undefined && (
-        <p className="text-sm">Cotización aplicada <strong>{formatArs(lote.cotizacion)} por USD</strong></p>
+        <p className="text-sm">Cotización de compra aplicada <strong>{formatArs(lote.cotizacion)} por USD</strong></p>
+      )}
+      {lote.cotizacionVenta !== undefined && (
+        <p className="text-sm">Cotización de venta aplicada <strong>{formatArs(lote.cotizacionVenta)} por USD</strong></p>
       )}
       <div className="flex flex-wrap items-center gap-2">
         <SearchBar value={busqueda} ariaLabel="Buscar en la revisión" placeholder="Buscar código, nombre u hoja..."
@@ -148,7 +151,8 @@ export function CatalogoRevision({ revision, lote, disabled }: {
           )}
           {filas.slice(pagina * POR_PAGINA_REVISION, (pagina + 1) * POR_PAGINA_REVISION).map((fila) => {
             const origen = fila.indices.map((indice) => lote.filas[indice]);
-            const importeOrigen = origen.find((item) => item.compra !== undefined)?.compra;
+            const compraOrigen = origen.find((item) => item.compra !== undefined)?.compra;
+            const ventaOrigen = origen.find((item) => item.venta !== undefined)?.venta;
             const otrosCampos = fila.campos?.filter((campo) => campo !== "compra" && campo !== "venta");
             return (
               <Table.Row key={fila.indices[0]}>
@@ -157,26 +161,32 @@ export function CatalogoRevision({ revision, lote, disabled }: {
                   <p className="mt-1 text-xs text-[var(--color-text-secondary)]">
                     {origen.map((item) => `${lote.hojas[item.s]}, fila ${item.r}`).join(" · ")}
                   </p>
+                  <div className="mt-1 flex flex-wrap gap-x-2 text-xs font-semibold">
+                    {fila.error ? (
+                      <span className="text-[var(--color-status-danger-text)]">Error</span>
+                    ) : (
+                      <>
+                        {fila.alta && <span className="text-[var(--color-status-success-text)]">Alta</span>}
+                        {fila.vinculo && <span className="text-[var(--color-status-primary-text)]">Nuevo vínculo</span>}
+                        {COINCIDE.actualizaciones(fila) && <span className="text-[var(--color-status-info-text)]">Actualización</span>}
+                        {COINCIDE.sinCambios(fila) && <span className="text-[var(--color-text-secondary)]">Sin cambios</span>}
+                      </>
+                    )}
+                  </div>
                 </Table.Cell>
                 <Table.Cell nowrap={false} style={{ verticalAlign: "top" }}>
                   {fila.error ? (
-                    <div className="grid justify-items-start gap-2">
-                      <Badge color="danger" size="sm">Error</Badge>
-                      <p className="wrap-anywhere">{fila.error}</p>
-                    </div>
+                    <p className="wrap-anywhere">{fila.error}</p>
                   ) : (
                     <div className="grid gap-2">
-                      <div className="flex flex-wrap gap-1">
-                        {fila.alta && <Badge color="success" size="sm">Alta</Badge>}
-                        {fila.vinculo && <Badge color="primary" size="sm">Nuevo vínculo</Badge>}
-                        {COINCIDE.actualizaciones(fila) && <Badge color="info" size="sm">Actualización</Badge>}
-                        {COINCIDE.sinCambios(fila) && <Badge size="sm">Sin cambios</Badge>}
-                      </div>
                       {fila.compra && <p>
                         {lote.proveedorId ? "Costo del proveedor" : "Costo general"} {formatArs(fila.compra[0])} → <strong>{formatArs(fila.compra[1])}</strong>
-                        {lote.moneda === "USD" && importeOrigen !== undefined && ` (USD ${formatNumberAr(parsearMontoCatalogo(importeOrigen), { maxDecimals: 6 })})`}
+                        {lote.moneda === "USD" && compraOrigen !== undefined && ` (USD ${formatNumberAr(parsearMontoCatalogo(compraOrigen), { maxDecimals: 2 })})`}
                       </p>}
-                      {fila.venta && <p>Precio de venta general {formatArs(fila.venta[0])} → <strong>{formatArs(fila.venta[1])}</strong></p>}
+                      {fila.venta && <p>
+                        Precio de venta general {formatArs(fila.venta[0])} → <strong>{formatArs(fila.venta[1])}</strong>
+                        {lote.cotizacionVenta !== undefined && ventaOrigen !== undefined && ` (USD ${formatNumberAr(parsearMontoCatalogo(ventaOrigen), { maxDecimals: 6 })})`}
+                      </p>}
                       {otrosCampos?.length ? <p className="text-xs text-[var(--color-text-secondary)]">
                         {otrosCampos.map((campo) => CAMPOS_CATALOGO[campo]).join(", ")}
                       </p> : null}

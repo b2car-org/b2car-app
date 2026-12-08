@@ -28,6 +28,8 @@ export type LoteCatalogo = {
   filas: FilaCatalogo[];
   moneda: "ARS" | "USD";
   cotizacion?: number;
+  // Si está presente, la columna de venta está expresada en USD.
+  cotizacionVenta?: number;
 };
 
 export type RevisionFila = {

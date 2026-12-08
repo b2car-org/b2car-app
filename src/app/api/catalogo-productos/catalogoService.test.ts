@@ -39,6 +39,24 @@ describe("servicio de catálogo editable", () => {
     expect(repo.proveedor).not.toHaveBeenCalled();
   });
 
+  it("convierte la venta en USD sin aplicar su cotización al costo", async () => {
+    const repo = fixture();
+    await createCatalogoService(repo).importar(supabase, {
+      proveedorId, hojas: ["Productos"], moneda: "USD", cotizacion: 1600, cotizacionVenta: 1650.25,
+      filas: [
+        { s: 0, r: 2, codigo: "0001", compra: 10, venta: "USD 2,50" },
+        { s: 0, r: 3, codigo: "0002", venta: 0 },
+      ],
+    });
+    expect(repo.importar).toHaveBeenCalledWith(supabase, expect.objectContaining({
+      p_moneda: "USD", p_cotizacion: 1600,
+      p_filas: [
+        { s: 0, r: 2, codigo: "0001", compra: 10, venta: 4125.63 },
+        { s: 0, r: 3, codigo: "0002", venta: 0 },
+      ],
+    }));
+  });
+
   it("usa el listado del proveedor seleccionado y exporta ambos códigos como texto", async () => {
     const repo = fixture();
     const { data } = await createCatalogoService(repo).exportar(supabase, proveedorId);

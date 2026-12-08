@@ -104,27 +104,64 @@ describe("Modal de importación de catálogos", () => {
   it("precarga la venta de DolarApi, muestra el cambio general y reintenta con la misma clave", async () => {
     const fetchMock = vi.fn()
       .mockResolvedValueOnce(dataResponse({ venta: 1660, compra: 1640, fecha: "2026-12-07T14:32:00.000Z" }))
-      .mockResolvedValueOnce(dataResponse({ filas: [{ indices: [0], codigo: "0001", compra: [0, 16600], venta: [20, 30], revision: "revision" }], puedeCopiar: true }))
+      .mockResolvedValueOnce(dataResponse({ filas: [{ indices: [0], codigo: "0001", compra: [0, 92865.68], venta: [20, 30], revision: "revision" }], puedeCopiar: true }))
       .mockRejectedValueOnce(new Error("Respuesta perdida"))
       .mockResolvedValueOnce(dataResponse({ altas: 0, cambios: 1, vinculos: 0, sinCambios: 0, ventaCero: [], costos: [] }));
     vi.stubGlobal("fetch", fetchMock);
     render(<CatalogoImportacionModal proveedor={proveedor} onClose={vi.fn()} />);
     expect(screen.getByRole("heading", { name: `Importar listado de ${proveedor.nombre}` })).toBeVisible();
-    await subirExcel(["Código", "Código proveedor", "Precio de Lista USD", "Precio Venta"], ["0001", "PN001", 10, 30]);
+    await subirExcel(["Código", "Código proveedor", "Precio de Lista USD", "Precio Venta"], ["0001", "PN001", 55.943181, 30]);
     expect(screen.getByRole("note")).toHaveTextContent("Precio de venta general");
     elegirOpcion("Moneda del costo", "USD · Dólares");
     await waitFor(() => expect(screen.getByLabelText(/Cotización \(ARS por USD\)/)).toHaveValue("1660"));
     expect(screen.queryByText(/Los costos se convertirán a pesos/)).not.toBeInTheDocument();
     expect(screen.queryByText(/Dólar blue vendedor de DolarApi/)).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Revisar carga" }));
-    expect(await screen.findByText(/^Costo del proveedor/)).toHaveTextContent(/16\.600.*USD 10/);
+    expect(await screen.findByText(/^Costo del proveedor/)).toHaveTextContent("Costo del proveedor $0 → $92.865,68 (USD 55,94)");
     expect(screen.getByText(/^Precio de venta general \$20/)).toHaveTextContent("Precio de venta general $20 → $30");
     fireEvent.click(screen.getByRole("button", { name: "Confirmar carga" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Reintentá la confirmación");
     fireEvent.click(screen.getByRole("button", { name: "Confirmar carga" }));
     expect(await screen.findByText("Carga confirmada.")).toBeVisible();
     expect(fetchMock.mock.calls[2][1].body).toBe(fetchMock.mock.calls[3][1].body);
-    expect(JSON.parse(fetchMock.mock.calls[3][1].body)).toMatchObject({ moneda: "USD", cotizacion: 1660, proveedorId: proveedor.id });
+    expect(JSON.parse(fetchMock.mock.calls[3][1].body)).toMatchObject({
+      moneda: "USD", cotizacion: 1660, proveedorId: proveedor.id, filas: [{ compra: 55.943181 }],
+    });
+  });
+
+  it("importa Precio Venta en USD sin cambiar la moneda de Precio Compra", async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(dataResponse({ venta: 1660 }))
+      .mockResolvedValueOnce(dataResponse({
+        filas: [{ indices: [0], codigo: "0001", venta: [20, 33000], revision: "revision" }], puedeCopiar: false,
+      }))
+      .mockResolvedValueOnce(dataResponse({ altas: 0, cambios: 1, vinculos: 0, sinCambios: 0, ventaCero: [], costos: [] }));
+    vi.stubGlobal("fetch", fetchMock);
+    render(<CatalogoImportacionModal onClose={vi.fn()} />);
+    await subirExcel(["Código", "Precio Compra", "Importe"], ["0001", 10, 20]);
+
+    const venta = within(screen.getByRole("group", { name: "Asignación de Precio Venta" }));
+    expect(venta.queryByRole("button", { name: "Moneda de venta" })).not.toBeInTheDocument();
+    elegirOpcion("Precio Venta", "C · Importe · 20");
+    expect(venta.getByRole("button", { name: "Moneda de venta" })).toHaveTextContent("ARS");
+    expect(venta.queryByLabelText(/Cotización de venta/)).not.toBeInTheDocument();
+    elegirOpcion("Moneda de venta", "USD · Dólares");
+    const cotizacion = venta.getByLabelText(/Cotización de venta/);
+    await waitFor(() => expect(cotizacion).toHaveValue("1660"));
+    fireEvent.change(cotizacion, { target: { value: "1650" } });
+    elegirOpcion("Precio Venta", "No importar");
+    expect(venta.queryByRole("button", { name: "Moneda de venta" })).not.toBeInTheDocument();
+    expect(venta.queryByLabelText(/Cotización de venta/)).not.toBeInTheDocument();
+    elegirOpcion("Precio Venta", "C · Importe · 20");
+    expect(screen.getByRole("button", { name: "Moneda del costo" })).toHaveTextContent("ARS");
+
+    fireEvent.click(screen.getByRole("button", { name: "Revisar carga" }));
+    expect(await screen.findByText(/^Precio de venta general \$20/)).toHaveTextContent(/33\.000.*USD 20/);
+    fireEvent.click(screen.getByRole("button", { name: "Confirmar carga" }));
+    expect(await screen.findByText("Carga confirmada.")).toBeVisible();
+    for (const [, request] of fetchMock.mock.calls.slice(1)) {
+      expect(JSON.parse(request.body)).toMatchObject({ moneda: "ARS", cotizacionVenta: 1650, filas: [{ compra: 10, venta: 20 }] });
+    }
   });
 
   it.each([true, false])("acepta cotización manual si DolarApi falla o llega tarde (%s)", async (falla) => {

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo } from "react";
+import React, { useEffect, useMemo } from "react";
 import { Plus, Package } from "lucide-react";
 import { formatArs } from "@/lib/format";
 import { safeNumber } from "@/lib/numbers";
@@ -132,7 +132,18 @@ export default function RepuestoLineasEditableSection({
 }: Props) {
   const { hasPermission } = useTenant();
   const canEditPrices = hasPermission(Permission.ArreglosPreciosEdit);
-  const { inventario, isLoading } = useInventario(tallerId ?? undefined);
+  const { inventario, isLoading, getStockById } = useInventario(tallerId ?? undefined);
+
+  useEffect(() => {
+    if (typeof getStockById !== "function") return;
+    const missingIds = items
+      .filter((item) => item.tipo !== "nuevo" && item.stock_id && !inventario.some((s) => s.id === item.stock_id))
+      .map((item) => item.stock_id);
+    if (missingIds.length === 0) return;
+    for (const stockId of new Set(missingIds)) {
+      void getStockById(stockId, { silent: true });
+    }
+  }, [items, inventario, getStockById]);
 
   const subtotalValue = useMemo(() => calculateRepuestosSubtotal(items), [items]);
   const subtotal = useMemo(

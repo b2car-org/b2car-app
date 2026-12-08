@@ -6,51 +6,16 @@ import React, {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from "react";
-import type { StockItem, StockMovement } from "@/model/stock";
+import type { StockItem } from "@/model/stock";
 import type { StockItemDTO } from "@/model/dtos";
+import type { PaginationMeta } from "@/lib/pagination";
 import { stocksClient } from "@/clients/stocksClient";
 import { logger } from "@/lib/logger";
 
-export const INVENTARIO_CATEGORIAS_DISPONIBLES = [
-  "Aceites y Lubricantes",
-  "Filtros",
-  "Frenos",
-  "Suspensión",
-  "Motor",
-  "Eléctrico",
-  "Carrocería",
-  "Neumáticos",
-  "Herramientas",
-  "Accesorios",
-] as const;
-
-export type Producto = {
-  id: string;
-  nombre: string;
-  codigo: string;
-  categorias: string[];
-  precioUnitario: number;
-  costoUnitario: number;
-  talleresConStock: number;
-  showInStock: boolean;
-};
-
-export type Stock = {
-  id: string;
-  tallerId: string;
-  stockActual: number;
-  stockMinimo: number;
-  stockMaximo: number;
-  ubicacion?: string | null;
-  ultimaActualizacion: string;
-  historialMovimientos: StockMovement[];
-};
-
-export type CreateProductoInput = Omit<Producto, "id"> & { id?: string };
-
-export type UpdateProductoInput = Partial<Omit<Producto, "id">>;
+export const STOCKS_PAGE_SIZE = 50;
 
 export type UpsertStockInput = {
   productoId: string;
@@ -61,15 +26,35 @@ export type UpsertStockInput = {
   ubicacion?: string | null;
 };
 
+export type SearchStocksOptions = {
+  tallerId?: string;
+  proveedorId?: string;
+  pageSize?: number;
+  signal?: AbortSignal;
+};
+
+const DEFAULT_PAGINATION: PaginationMeta = {
+  page: 1,
+  pageSize: STOCKS_PAGE_SIZE,
+  total: 0,
+  totalPages: 0,
+};
+
 type InventarioContextType = {
   isLoading: boolean;
+  isLoadingMore: boolean;
+  hasMore: boolean;
+  pagination: PaginationMeta;
   inventario: StockItem[];
-  loadInventarioByTaller: (tallerId: string) => Promise<void>;
-  getStockById: (id: string) => Promise<StockItem | null>;
+  loadInventarioByTaller: (
+    tallerId: string,
+    options?: { page?: number; pageSize?: number }
+  ) => Promise<void>;
+  loadMore: () => Promise<void>;
+  searchStocks: (search: string, options?: SearchStocksOptions) => Promise<StockItem[]>;
+  getStockById: (id: string, options?: { silent?: boolean }) => Promise<StockItem | null>;
 
-  upsertStock: (input: UpsertStockInput) => Promise<Stock | null>;
-  updateStock: (id: string, patch: Partial<Omit<Stock, "id" | "productoId" | "tallerId">>) => Promise<Stock | null>;
-  removeStock: (id: string) => Promise<void>;
+  upsertStock: (input: UpsertStockInput) => Promise<StockItem | null>;
 };
 
 const InventarioContext = createContext<InventarioContextType | null>(null);
@@ -88,9 +73,51 @@ function isoToShortEsDate(iso: string | null | undefined): string {
   return formatShortEsDate(d);
 }
 
+function sameProveedorCatalogo(
+  a?: StockItem["proveedorCatalogo"],
+  b?: StockItem["proveedorCatalogo"]
+): boolean {
+  if (!a && !b) return true;
+  if (!a || !b) return false;
+  return (
+    a.proveedorId === b.proveedorId &&
+    a.codigoProveedor === b.codigoProveedor &&
+    a.costoReferencia === b.costoReferencia
+  );
+}
+
+function mergeStockItems(current: StockItem[], incoming: StockItem[]): StockItem[] {
+  if (incoming.length === 0) return current;
+  const byId = new Map(current.map((item) => [item.id, item]));
+  let changed = false;
+  for (const item of incoming) {
+    const existing = byId.get(item.id);
+    const mergedItem =
+      !item.proveedorCatalogo && existing?.proveedorCatalogo
+        ? { ...item, proveedorCatalogo: existing.proveedorCatalogo }
+        : item;
+    if (
+      !existing ||
+      existing.ultimaActualizacion !== mergedItem.ultimaActualizacion ||
+      existing.stockActual !== mergedItem.stockActual ||
+      !sameProveedorCatalogo(existing.proveedorCatalogo, mergedItem.proveedorCatalogo)
+    ) {
+      byId.set(item.id, mergedItem);
+      changed = true;
+    }
+  }
+  return changed ? Array.from(byId.values()) : current;
+}
+
 export function InventarioProvider({ children }: { children: React.ReactNode }) {
   const [isLoading, setIsLoading] = useState(false);
+  const [isLoadingMore, setIsLoadingMore] = useState(false);
   const [inventario, setInventario] = useState<StockItem[]>([]);
+  const [pagination, setPagination] = useState<PaginationMeta>(DEFAULT_PAGINATION);
+
+  const activeTallerIdRef = useRef<string>("");
+  const requestIdRef = useRef(0);
+  const stockCacheRef = useRef<Map<string, StockItem>>(new Map());
 
   const mapStockItemDtoToUi = useCallback((dto: StockItemDTO): StockItem | null => {
     const p = dto.producto;
@@ -118,42 +145,160 @@ export function InventarioProvider({ children }: { children: React.ReactNode }) 
       showInStock: dto.producto?.show_in_stock ?? true,
       ultimaActualizacion: isoToShortEsDate(dto.updated_at),
       historialMovimientos: [],
+      ...(dto.proveedor_catalogo
+        ? {
+            proveedorCatalogo: {
+              proveedorId: dto.proveedor_catalogo.proveedor_id,
+              codigoProveedor: dto.proveedor_catalogo.codigo_proveedor ?? null,
+              costoReferencia: Number(dto.proveedor_catalogo.costo_referencia) || 0,
+            },
+          }
+        : {}),
     };
   }, []);
 
+  const cacheStockItems = useCallback((items: StockItem[]) => {
+    for (const item of items) {
+      stockCacheRef.current.set(item.id, item);
+    }
+  }, []);
+
   const loadInventarioByTaller = useCallback(
-    async (tallerId: string) => {
+    async (tallerId: string, options?: { page?: number; pageSize?: number }) => {
       const id = String(tallerId ?? "").trim();
       if (!id) return;
-      setIsLoading(true);
+      const targetPage = options?.page ?? 1;
+      const targetPageSize = options?.pageSize ?? STOCKS_PAGE_SIZE;
+      const isNextPage = targetPage > 1;
+
+      activeTallerIdRef.current = id;
+      const requestId = ++requestIdRef.current;
+
+      if (isNextPage) {
+        setIsLoadingMore(true);
+      } else {
+        setIsLoading(true);
+      }
+
       try {
-        const stocksRes = await stocksClient.getByTaller({ tallerId: id });
+        const stocksRes = await stocksClient.getAll({
+          tallerId: id,
+          page: targetPage,
+          pageSize: targetPageSize,
+        });
         logger.debug("Stocks response:", stocksRes);
+
+        if (requestId !== requestIdRef.current) return;
+
         if (stocksRes.error || !stocksRes.data) {
-          setInventario([]);
+          if (!isNextPage) {
+            setInventario([]);
+            setPagination({
+              page: targetPage,
+              pageSize: targetPageSize,
+              total: 0,
+              totalPages: 0,
+            });
+          }
           return;
         }
+
         const items = stocksRes.data
-          .map(mapStockItemDtoToUi) as StockItem[];
-        setInventario(items);
+          .map(mapStockItemDtoToUi)
+          .filter((item): item is StockItem => item !== null);
+        cacheStockItems(items);
+
+        setInventario((previous) => (isNextPage ? mergeStockItems(previous, items) : items));
+        setPagination(
+          stocksRes.pagination ?? {
+            page: targetPage,
+            pageSize: targetPageSize,
+            total: items.length,
+            totalPages: items.length > 0 ? 1 : 0,
+          }
+        );
       } finally {
-        setIsLoading(false);
+        if (requestId === requestIdRef.current) {
+          setIsLoading(false);
+          setIsLoadingMore(false);
+        }
       }
     },
-    [mapStockItemDtoToUi]
+    [cacheStockItems, mapStockItemDtoToUi]
+  );
+
+  const hasMore = useMemo(
+    () => inventario.length < pagination.total && pagination.page < pagination.totalPages,
+    [inventario.length, pagination.page, pagination.total, pagination.totalPages]
+  );
+
+  const loadMore = useCallback(async () => {
+    const tallerId = activeTallerIdRef.current;
+    if (!tallerId || isLoading || isLoadingMore || !hasMore) return;
+    await loadInventarioByTaller(tallerId, {
+      page: pagination.page + 1,
+      pageSize: pagination.pageSize || STOCKS_PAGE_SIZE,
+    });
+  }, [hasMore, isLoading, isLoadingMore, loadInventarioByTaller, pagination.page, pagination.pageSize]);
+
+  const searchStocks = useCallback(
+    async (search: string, options?: SearchStocksOptions): Promise<StockItem[]> => {
+      const targetTallerId = options?.tallerId?.trim() || activeTallerIdRef.current || undefined;
+      try {
+        const res = await stocksClient.getAll({
+          tallerId: targetTallerId,
+          search: search.trim() || undefined,
+          proveedorId: options?.proveedorId,
+          page: 1,
+          pageSize: options?.pageSize ?? 25,
+          signal: options?.signal,
+        });
+        if (res.error || !res.data) return [];
+        const items = res.data
+          .map(mapStockItemDtoToUi)
+          .filter((item): item is StockItem => item !== null);
+        cacheStockItems(items);
+        if (!targetTallerId || targetTallerId === activeTallerIdRef.current) {
+          setInventario((previous) => mergeStockItems(previous, items));
+        }
+        return items;
+      } catch (err: unknown) {
+        if (err instanceof Error && err.name === "AbortError") {
+          throw err;
+        }
+        return [];
+      }
+    },
+    [cacheStockItems, mapStockItemDtoToUi]
   );
 
   const getStockById = useCallback(
-    async (id: string) => {
+    async (id: string, options?: { silent?: boolean }) => {
       const stockId = String(id ?? "").trim();
       if (!stockId) return null;
-      setIsLoading(true);
+      if (options?.silent) {
+        const cached = stockCacheRef.current.get(stockId);
+        if (cached) return cached;
+      } else {
+        setIsLoading(true);
+      }
       try {
         const res = await stocksClient.getById(stockId);
         if (!res.data) return null;
-        return mapStockItemDtoToUi(res.data as unknown as StockItemDTO);
+        const mapped = mapStockItemDtoToUi(res.data as unknown as StockItemDTO);
+        if (mapped) {
+          stockCacheRef.current.set(mapped.id, mapped);
+          if (!activeTallerIdRef.current || mapped.tallerId === activeTallerIdRef.current) {
+            setInventario((previous) => mergeStockItems(previous, [mapped]));
+          }
+        }
+        return mapped;
+      } catch {
+        return null;
       } finally {
-        setIsLoading(false);
+        if (!options?.silent) {
+          setIsLoading(false);
+        }
       }
     },
     [mapStockItemDtoToUi]
@@ -186,65 +331,38 @@ export function InventarioProvider({ children }: { children: React.ReactNode }) 
     [loadInventarioByTaller, mapStockItemDtoToUi]
   );
 
-  const updateStock = useCallback(
-    async (id: string, patch: Partial<Omit<Stock, "id" | "productoId" | "tallerId">>): Promise<StockItem | null> => {
-      setIsLoading(true);
-      try {
-        const res = await stocksClient.update(id, {
-          cantidad: patch.stockActual,
-          stock_minimo: patch.stockMinimo,
-          stock_maximo: patch.stockMaximo,
-          ...(patch.ubicacion !== undefined ? { ubicacion: patch.ubicacion } : {}),
-        });
-
-        if (!res.data) {
-          throw new Error(res.error || "No se pudo actualizar el stock");
-        }
-
-        await loadInventarioByTaller(res.data.tallerId);
-        return mapStockItemDtoToUi(res.data as StockItemDTO);
-      } finally {
-        setIsLoading(false);
-      }
-    },
-    [loadInventarioByTaller, mapStockItemDtoToUi]
-  );
-
-  const removeStock = useCallback(async (id: string): Promise<void> => {
-    setIsLoading(true);
-    try {
-      await stocksClient.delete(id);
-      const current = inventario.find((item) => item.id === id);
-      if (current?.tallerId) {
-        await loadInventarioByTaller(current.tallerId);
-      }
-    } finally {
-      setIsLoading(false);
-    }
-  }, [inventario, loadInventarioByTaller]);
-
   const value = useMemo<InventarioContextType>(
     () => ({
       isLoading,
+      isLoadingMore,
+      hasMore,
+      pagination,
       inventario,
       loadInventarioByTaller,
+      loadMore,
+      searchStocks,
       getStockById,
       upsertStock,
-      updateStock,
-      removeStock,
     }),
     [
       isLoading,
+      isLoadingMore,
+      hasMore,
+      pagination,
       inventario,
       loadInventarioByTaller,
+      loadMore,
+      searchStocks,
       getStockById,
       upsertStock,
-      updateStock,
-      removeStock,
     ]
   );
 
   return <InventarioContext.Provider value={value}>{children}</InventarioContext.Provider>;
+}
+
+export function useOptionalInventario() {
+  return useContext(InventarioContext);
 }
 
 export function useInventario(tallerId?: string) {
@@ -262,4 +380,3 @@ export function useInventario(tallerId?: string) {
     tallerId: tallerId || null,
   } as const;
 }
-

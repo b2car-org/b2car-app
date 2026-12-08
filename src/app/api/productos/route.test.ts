@@ -62,7 +62,7 @@ describe("/api/productos", () => {
     return { res, body };
   };
 
-  it("GET devuelve lista mapeada", async () => {
+  it("GET devuelve lista mapeada con paginación y stats", async () => {
     vi.mocked(productosService.list).mockResolvedValue({
       data: [
         {
@@ -74,6 +74,10 @@ describe("/api/productos", () => {
           talleresConStock: 2,
         } satisfies ProductoWithStocksRow,
       ],
+      total: 1250,
+      stats: { total: 1250, criticos: 1200, bajos: 10, altos: 5, normales: 35 },
+      page: 1,
+      pageSize: 50,
       error: null,
     });
     const req = new Request("http://localhost/api/productos");
@@ -86,19 +90,34 @@ describe("/api/productos", () => {
     expect(typeof body.data[0].talleresConStock).toBe("number");
     expect(body.data[0].talleresConStock).toBe(2);
     expect(body.data[0].stocks).toHaveLength(2);
+    expect(body.pagination).toEqual({ page: 1, pageSize: 50, total: 1250, totalPages: 25 });
+    expect(body.stats).toEqual({ total: 1250, criticos: 1200, bajos: 10, altos: 5, normales: 35 });
   });
 
-  it("GET con filtro proveedorId pasa el filtro al servicio", async () => {
+  it("GET pasa filtros y paginación al servicio", async () => {
     vi.mocked(productosService.list).mockResolvedValue({
       data: [],
+      total: 0,
+      stats: { total: 0, criticos: 0, bajos: 0, altos: 0, normales: 0 },
+      page: 2,
+      pageSize: 25,
       error: null,
     });
-    const req = new Request("http://localhost/api/productos?proveedorId=prov-123");
+    const req = new Request(
+      "http://localhost/api/productos?proveedorId=prov-123&search=filtro&categorias=Filtros,Aceites&tallerId=tal-1&estado=critico&visibilidad=inventario&page=2&pageSize=25"
+    );
     const res = await GET(req);
 
     expect(res.status).toBe(200);
     expect(productosService.list).toHaveBeenCalledWith(expect.anything(), {
       proveedorId: "prov-123",
+      search: "filtro",
+      categorias: ["Filtros", "Aceites"],
+      tallerId: "tal-1",
+      estado: "critico",
+      visibilidad: "inventario",
+      page: 2,
+      pageSize: 25,
     });
   });
 

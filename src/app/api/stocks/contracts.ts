@@ -1,7 +1,9 @@
 import type { ProductoDTO, StockDTO, StockItemDTO } from "@/model/dtos";
+import type { PaginationMeta } from "@/lib/pagination";
 
 export type GetStocksResponse = {
   data: StockItemDTO[] | null;
+  pagination?: PaginationMeta;
   error?: string | null;
 };
 

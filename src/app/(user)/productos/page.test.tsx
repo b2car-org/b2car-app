@@ -6,6 +6,7 @@ import ProductosPage from "./page";
 const mockPush = vi.fn();
 const mockLoadProductos = vi.fn();
 let mockSearchParamsTab: string | null = null;
+let mockUseProductosOverride: Record<string, unknown> | null = null;
 
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: mockPush }),
@@ -34,24 +35,27 @@ vi.mock("@/app/components/ui/TallerSelector", () => ({
 }));
 
 vi.mock("@/app/providers/ProductosProvider", () => ({
-  useProductos: () => ({
-    productos: [
-      {
-        id: "prod-1",
-        codigo: "FIL-01",
-        nombre: "Filtro de Aceite",
-        precioUnitario: 1000,
-        costoUnitario: 500,
-        proveedor: "Distribuidora",
-        categorias: ["Filtros"],
-        showInStock: true,
-        stocks: [],
-      },
-    ],
-    categoriasDisponibles: ["Filtros"],
-    isLoading: false,
-    loadProductos: mockLoadProductos,
-  }),
+  PRODUCTOS_PAGE_SIZE: 50,
+  useProductos: () =>
+    mockUseProductosOverride ?? {
+      productos: [
+        {
+          id: "prod-1",
+          codigo: "FIL-01",
+          nombre: "Filtro de Aceite",
+          precioUnitario: 1000,
+          costoUnitario: 500,
+          proveedor: "Distribuidora",
+          categorias: ["Filtros"],
+          showInStock: true,
+          stocks: [],
+        },
+      ],
+      categoriasDisponibles: ["Filtros"],
+      isLoading: false,
+      loadProductos: mockLoadProductos,
+      fetchProductos: vi.fn().mockResolvedValue([]),
+    },
 }));
 
 vi.mock("@/app/providers/ProveedoresProvider", () => ({
@@ -83,6 +87,15 @@ describe("ProductosPage", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockSearchParamsTab = null;
+    mockUseProductosOverride = null;
+    vi.stubGlobal(
+      "IntersectionObserver",
+      class {
+        observe = vi.fn();
+        disconnect = vi.fn();
+        unobserve = vi.fn();
+      }
+    );
   });
 
   it("renderiza la pestaña de Productos por defecto con sus controles", () => {
@@ -140,5 +153,62 @@ describe("ProductosPage", () => {
     expect(screen.getByTestId("view-toggle-table")).toHaveAttribute("aria-pressed", "false");
     expect(screen.queryByTestId("productos-table-container")).not.toBeInTheDocument();
     expect(screen.getByTestId("producto-item-prod-1")).toBeInTheDocument();
+  });
+
+  it("muestra total y stats reales del servidor cuando supera los 1000 productos y filtra por estado en backend", () => {
+    const mockFetchProductos = vi.fn().mockResolvedValue([]);
+    const mockLoadMore = vi.fn();
+    mockUseProductosOverride = {
+      productos: [
+        {
+          id: "prod-1",
+          codigo: "FIL-01",
+          nombre: "Filtro de Aceite",
+          precioUnitario: 1000,
+          costoUnitario: 500,
+          categorias: ["Filtros"],
+          talleresConStock: 0,
+          showInStock: true,
+          stocks: [],
+        },
+      ],
+      categoriasDisponibles: ["Filtros"],
+      isLoading: false,
+      isLoadingMore: false,
+      hasMore: true,
+      pagination: { page: 1, pageSize: 50, total: 1450, totalPages: 29 },
+      stats: { total: 1450, criticos: 1400, bajos: 20, altos: 10, normales: 20 },
+      loadProductos: mockLoadProductos,
+      fetchProductos: mockFetchProductos,
+      loadMore: mockLoadMore,
+    };
+
+    render(<ProductosPage />);
+
+    expect(screen.getByText("1450")).toBeInTheDocument();
+    expect(screen.getByText("1400")).toBeInTheDocument();
+    expect(screen.getByText("20")).toBeInTheDocument();
+    expect(screen.getByText("10")).toBeInTheDocument();
+    expect(screen.getByText("1 de 1450 productos")).toBeInTheDocument();
+    expect(mockFetchProductos).toHaveBeenCalledWith({
+      search: undefined,
+      categorias: [],
+      tallerId: undefined,
+      estado: "",
+      visibilidad: "inventario",
+      page: 1,
+      pageSize: 50,
+    });
+
+    fireEvent.click(screen.getByText("Sin stock"));
+    expect(mockFetchProductos).toHaveBeenLastCalledWith({
+      search: undefined,
+      categorias: [],
+      tallerId: undefined,
+      estado: "critico",
+      visibilidad: "inventario",
+      page: 1,
+      pageSize: 50,
+    });
   });
 });

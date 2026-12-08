@@ -6,9 +6,13 @@ import { useInventario } from "@/app/providers/InventarioProvider";
 import { TenantTestProvider, mockHasPermission } from "@/tests/testUtils";
 import { UserRole } from "@/lib/permissions";
 
-vi.mock("@/app/providers/InventarioProvider", () => ({
-  useInventario: vi.fn(),
-}));
+vi.mock("@/app/providers/InventarioProvider", () => {
+  const mockUseInventario = vi.fn();
+  return {
+    useInventario: mockUseInventario,
+    useOptionalInventario: mockUseInventario,
+  };
+});
 
 vi.mock("@/app/providers/CategoriasArregloProvider", () => ({
   useCategoriasArreglo: () => ({ categorias: [], isLoading: false, loadCategorias: vi.fn(), createCategoria: vi.fn() }),

@@ -99,8 +99,15 @@ export type StockDTO = {
     updated_at: string;
 };
 
+export type StockProveedorCatalogoDTO = {
+    proveedor_id: string;
+    codigo_proveedor: string | null;
+    costo_referencia: number;
+};
+
 export type StockItemDTO = StockDTO & {
     producto: ProductoDTO | null;
+    proveedor_catalogo?: StockProveedorCatalogoDTO | null;
 };
 
 export type ProductoDetailDTO = ProductoDTO & {

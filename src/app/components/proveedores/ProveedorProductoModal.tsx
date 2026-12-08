@@ -2,12 +2,12 @@
 
 import React, { useEffect, useState } from "react";
 import Modal from "@/app/components/ui/Modal";
-import Autocomplete, { type AutocompleteOption } from "@/app/components/ui/Autocomplete";
 import NumberInput from "@/app/components/ui/NumberInput";
 import Toggle from "@/app/components/ui/Toggle";
 import { COLOR } from "@/theme/theme";
 import { useToast } from "@/app/providers/ToastProvider";
-import { useProductos } from "@/app/providers/ProductosProvider";
+import { useProductos, type Producto } from "@/app/providers/ProductosProvider";
+import ProductoAutocomplete from "@/app/components/productos/ProductoAutocomplete";
 import { proveedoresClient } from "@/clients/proveedores/proveedoresClient";
 import type { ProductoProveedorDTO } from "@/model/dtos";
 
@@ -52,18 +52,12 @@ export default function ProveedorProductoModal({
 	}, [initialData, open]);
 
 	// Al seleccionar producto en modo creación, precargar su costo unitario como referencia
-	const handleSelectProducto = (id: string) => {
+	const handleSelectProducto = (id: string, prod?: Producto) => {
 		setProductoId(id);
-		const prod = productos.find((p) => p.id === id);
 		if (prod && !isEditing) {
 			setCostoReferencia(prod.costoUnitario || 0);
 		}
 	};
-
-	const productoOptions: AutocompleteOption[] = productos.map((p) => ({
-		value: p.id,
-		label: `${p.nombre} (${p.codigo})`,
-	}));
 
 	const handleSubmit = async (e: React.FormEvent) => {
 		e.preventDefault();
@@ -135,12 +129,26 @@ export default function ProveedorProductoModal({
 							)}
 						</div>
 					) : (
-						<Autocomplete
-							options={productoOptions}
+						<ProductoAutocomplete
 							value={productoId}
 							onChange={handleSelectProducto}
-							placeholder={loadingProductos ? "Cargando productos..." : "Buscar por nombre o código..."}
-							disabled={loadingProductos}
+							formatOption={(p) => ({
+								value: p.id,
+								label: `${p.nombre} (${p.codigo})`,
+							})}
+							fallbackOption={
+								initialData
+									? {
+											value: initialData.producto_id,
+											label: initialData.producto_nombre
+												? `${initialData.producto_nombre}${initialData.producto_codigo ? ` (${initialData.producto_codigo})` : ""}`
+												: initialData.producto_id,
+										}
+									: null
+							}
+							isLoading={loadingProductos}
+							placeholder={loadingProductos && productos.length === 0 ? "Cargando productos..." : "Buscar por nombre o código..."}
+							disabled={loadingProductos && productos.length === 0}
 						/>
 					)}
 				</div>

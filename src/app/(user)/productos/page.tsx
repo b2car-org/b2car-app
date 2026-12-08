@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import ScreenHeader from "@/app/components/ui/ScreenHeader";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useProductosFilters } from "@/app/hooks/productos/useProductosFilters";
@@ -8,12 +8,13 @@ import ProductosToolbar from "@/app/components/productos/ProductosToolbar";
 import CatalogoImportacionModal from "@/app/components/productos/CatalogoImportacionModal";
 import ProductoCreateModal from "@/app/components/productos/ProductoCreateModal";
 import Card from "@/app/components/ui/Card";
+import ScrollPage from "@/app/components/ui/ScrollPage";
 import { BREAKPOINTS, COLOR } from "@/theme/theme";
 import ProductoItemCard from "@/app/components/productos/ProductoItemCard";
 import ProductosTable from "@/app/components/productos/ProductosTable";
 import ViewModeToggle, { type ViewMode } from "@/app/components/ui/ViewModeToggle";
 import { LoaderCircle } from "lucide-react";
-import { useProductos } from "@/app/providers/ProductosProvider";
+import { PRODUCTOS_PAGE_SIZE, useProductos } from "@/app/providers/ProductosProvider";
 import { useTenant } from "@/app/providers/TenantProvider";
 import { Permission } from "@/lib/permissions";
 import { css } from "@emotion/react";
@@ -22,6 +23,8 @@ import TallerSelector from "@/app/components/ui/TallerSelector";
 import ProductosTabsNav, { type ProductosTabKey } from "@/app/components/productos/ProductosTabsNav";
 import ProveedoresTabContent from "@/app/components/proveedores/ProveedoresTabContent";
 
+const SEARCH_DEBOUNCE_MS = 250;
+
 export default function ProductosPage() {
   return <ProductosPageContent />;
 }
@@ -29,7 +32,18 @@ export default function ProductosPage() {
 function ProductosPageContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const { productos, categoriasDisponibles, isLoading, loadProductos } = useProductos();
+  const {
+    productos,
+    categoriasDisponibles,
+    isLoading,
+    isLoadingMore = false,
+    hasMore = false,
+    pagination,
+    stats: serverStats,
+    loadProductos,
+    fetchProductos,
+    loadMore,
+  } = useProductos();
   const { hasPermission } = useTenant();
   const [isImportOpen, setIsImportOpen] = useState(false);
 
@@ -49,9 +63,45 @@ function ProductosPageContent() {
   };
 
   const [selectedTallerId, setSelectedTallerId] = useState("");
-  const state = useProductosFilters(productos, selectedTallerId);
+  const state = useProductosFilters();
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [desktopView, setDesktopView] = useState<ViewMode>("table");
+  const prevSearchRef = useRef(state.search);
+
+  useEffect(() => {
+    if (activeTab !== "productos" || typeof fetchProductos !== "function") return;
+
+    const query = {
+      search: state.search.trim() || undefined,
+      categorias: state.filters.categorias,
+      tallerId: selectedTallerId || undefined,
+      estado: state.filters.estado,
+      visibilidad: state.filters.visibilidad,
+      page: 1,
+      pageSize: PRODUCTOS_PAGE_SIZE,
+    };
+
+    if (prevSearchRef.current !== state.search) {
+      prevSearchRef.current = state.search;
+      const timer = window.setTimeout(() => {
+        void fetchProductos(query);
+      }, SEARCH_DEBOUNCE_MS);
+      return () => window.clearTimeout(timer);
+    }
+
+    void fetchProductos(query);
+  }, [
+    activeTab,
+    fetchProductos,
+    selectedTallerId,
+    state.search,
+    state.filters.categorias,
+    state.filters.estado,
+    state.filters.visibilidad,
+  ]);
+
+  const displayStats = serverStats ?? { total: 0, criticos: 0, bajos: 0, altos: 0, normales: 0 };
+  const totalProductos = pagination ? pagination.total : productos.length;
 
   return (
     <div>
@@ -80,7 +130,7 @@ function ProductosPageContent() {
           />
           <div style={{ marginTop: 12 }}>
             <StockStats
-              stats={state.stats}
+              stats={displayStats}
               selectedEstado={state.filters.estado}
               onSelectEstado={(estado) =>
                 state.applyFilters({ ...state.filters, estado })
@@ -113,9 +163,6 @@ function ProductosPageContent() {
             <div style={styles.resultsHeader}>
               <div style={styles.resultsTitleGroup}>
                 <div style={styles.resultsTitle}><h2>Listado</h2></div>
-                <div style={styles.resultsCount}>
-                  {state.productosFiltrados.length} de {productos.length} productos
-                </div>
               </div>
 
               {/* Selector de vista (solo visible en pantallas desktop > lg) */}
@@ -124,23 +171,29 @@ function ProductosPageContent() {
               </div>
             </div>
 
-            {!isLoading && state.productosFiltrados.length === 0 ? (
+            {!isLoading && productos.length === 0 ? (
               <Card style={{ backgroundColor: COLOR.BACKGROUND.SECONDARY }}>
                 <div style={styles.empty}>
                   <div style={styles.emptyTitle}>No se encontraron productos</div>
                   <div style={styles.emptySub}>Probá ajustando búsqueda o filtros.</div>
                 </div>
               </Card>
-            ) : isLoading ? (
+            ) : isLoading && productos.length === 0 ? (
               <div style={styles.loading} data-testid="productos-loading">
                 <LoaderCircle className="animate-spin" size={28} color={COLOR.ACCENT.PRIMARY} />
               </div>
             ) : (
-              <>
+              <ScrollPage
+                loading={isLoading && productos.length === 0}
+                loadingMore={isLoadingMore}
+                hasMore={hasMore}
+                onLoadMore={loadMore}
+                loadingMoreLabel="Cargando más productos..."
+              >
                 {desktopView === "table" && (
                   <div css={styles.desktopContainer}>
                     <ProductosTable
-                      productos={state.productosFiltrados}
+                      productos={productos}
                       tallerId={selectedTallerId}
                       onProductoClick={(p) => router.push(`/productos/${p.id}`)}
                     />
@@ -154,7 +207,7 @@ function ProductosPageContent() {
                       : styles.cardsList
                   }
                 >
-                  {state.productosFiltrados.map((p) => (
+                  {productos.map((p) => (
                     <ProductoItemCard
                       key={p.id}
                       producto={p}
@@ -163,7 +216,7 @@ function ProductosPageContent() {
                     />
                   ))}
                 </div>
-              </>
+              </ScrollPage>
             )}
           </div>
 

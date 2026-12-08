@@ -144,19 +144,15 @@ export const proveedoresClient = {
 
   async getProductos(
     proveedorId: string,
-    options?: { search: string; page: number; pageSize: number; signal: AbortSignal }
+    options: { search?: string; page: number; pageSize: number; signal?: AbortSignal }
   ): Promise<GetProveedorProductosResponse> {
     try {
       const url = `${API_ROUTES.proveedores}/${proveedorId}/productos`;
       const query = new URLSearchParams();
-      if (options) {
-        query.set("page", String(options.page));
-        query.set("pageSize", String(options.pageSize));
-        if (options.search) query.set("search", options.search);
-      }
-      const res = options
-        ? await fetch(`${url}?${query}`, { signal: options.signal })
-        : await fetch(url);
+      query.set("page", String(options.page));
+      query.set("pageSize", String(options.pageSize));
+      if (options.search) query.set("search", options.search);
+      const res = await fetch(`${url}?${query}`, { signal: options.signal });
       const body = await res.json().catch(() => null);
 
       if (!res.ok) {

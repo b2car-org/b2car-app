@@ -2,15 +2,23 @@ import { logger } from "@/lib/logger";
 import type { StockItemDTO } from "@/model/dtos";
 import type { GetStocksResponse, UpsertStockRequest, UpsertStockResponse } from "./contracts";
 import { createClient } from "@/supabase/server";
-import { stocksService, type StockItemRow } from "./stocksService";
+import { STOCKS_MAX_PAGE_SIZE, STOCKS_PAGE_SIZE, stocksService, type StockItemRow } from "./stocksService";
 import { productosService } from "../productos/productosService";
 import { tenantService } from "../tenant/tallerService";
 import { ServiceError } from "@/app/api/serviceError";
 import { mapStockItemRow } from "./stocksMapper";
+import { buildPaginationMeta, normalizePagination } from "@/lib/pagination";
 
 export async function GET(req: Request) {
   const url = new URL(req.url);
-  const tallerId = url.searchParams.get("tallerId")?.trim() ?? "";
+  const searchParams = url.searchParams;
+  const tallerId = searchParams.get("tallerId")?.trim() || undefined;
+  const search = searchParams.get("search")?.trim() || undefined;
+  const proveedorId = searchParams.get("proveedorId") || searchParams.get("proveedor_id") || undefined;
+  const { page, pageSize } = normalizePagination(
+    { page: searchParams.get("page"), pageSize: searchParams.get("pageSize") },
+    { defaultPageSize: STOCKS_PAGE_SIZE, maxPageSize: STOCKS_MAX_PAGE_SIZE }
+  );
 
   const supabase = await createClient();
   const { data: auth } = await supabase.auth.getSession();
@@ -18,17 +26,35 @@ export async function GET(req: Request) {
     return Response.json({ data: null, error: "Unauthorized" } satisfies GetStocksResponse, { status: 401 });
   }
 
-  const { data: rows, error } = tallerId
-    ? await stocksService.listForTaller(supabase, tallerId)
-    : await stocksService.listAll(supabase);
+  const { data: rows, total, error } = await stocksService.list(supabase, {
+    ...(tallerId ? { tallerId } : {}),
+    ...(search ? { search } : {}),
+    ...(proveedorId ? { proveedorId } : {}),
+    page,
+    pageSize,
+  });
   if (error) {
     logger.error("Error listing stocks:", error);
-    return Response.json({ data: [], error: "Error listando stocks" } satisfies GetStocksResponse, { status: 500 });
+    return Response.json(
+      {
+        data: [],
+        pagination: buildPaginationMeta(page, pageSize, 0),
+        error: "Error listando stocks",
+      } satisfies GetStocksResponse,
+      { status: 500 }
+    );
   }
 
   const items: StockItemDTO[] = rows.map((s: StockItemRow) => mapStockItemRow(s));
 
-  return Response.json({ data: items, error: null } satisfies GetStocksResponse, { status: 200 });
+  return Response.json(
+    {
+      data: items,
+      pagination: buildPaginationMeta(page, pageSize, total),
+      error: null,
+    } satisfies GetStocksResponse,
+    { status: 200 }
+  );
 }
 
 export async function POST(req: Request) {

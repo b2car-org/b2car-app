@@ -23,6 +23,7 @@ export default function OperacionStockForm() {
     removeLinea,
     setLineaAt,
     stockOptions,
+    getStockCodePrefix,
     stockById,
     getDefaultUnitarioForStockId,
     getStockActualForStockId,
@@ -99,17 +100,20 @@ export default function OperacionStockForm() {
 
   const isEnabled = Boolean(tipo && isTipoEnabled(tipo));
   const isAllowedTipo = tipo === "VENTA" || tipo === "COMPRA";
+  const excludedStockIds = useMemo(
+    () =>
+      tipo === "COMPRA"
+        ? new Set(lineas.map((linea) => linea.stockId).filter(Boolean))
+        : undefined,
+    [lineas, tipo]
+  );
   const stockOptionsByLinea = useMemo(() => {
-    if (tipo !== "COMPRA") return lineas.map(() => stockOptions);
-
-    const stockIdsSeleccionados = new Set(
-      lineas.map((linea) => linea.stockId).filter(Boolean),
-    );
+    if (!excludedStockIds) return lineas.map(() => stockOptions);
 
     return lineas.map((linea) => stockOptions.filter(
-      (option) => option.value === linea.stockId || !stockIdsSeleccionados.has(option.value),
+      (option) => option.value === linea.stockId || !excludedStockIds.has(option.value),
     ));
-  }, [lineas, stockOptions, tipo]);
+  }, [lineas, stockOptions, excludedStockIds]);
   const showIvaAlicuota = tipo === "COMPRA"
     && puedeCargarComprobante
     && factura.activa
@@ -235,6 +239,10 @@ export default function OperacionStockForm() {
                   stockSelectionDisabled={isContextualStock}
                   loadingStocks={isInventarioLoading || isProveedorProductosLoading}
                   stockOptions={stockOptionsByLinea[idx] ?? stockOptions}
+                  tallerId={tallerId}
+                  proveedorId={tipo === "COMPRA" ? proveedorId || undefined : undefined}
+                  excludedStockIds={excludedStockIds}
+                  getCodePrefix={getStockCodePrefix}
                   restoredSearch={foco?.busqueda}
                   focusCantidad={Boolean(foco && foco.busqueda === undefined)}
                   canCrearProducto={canCrearProducto}

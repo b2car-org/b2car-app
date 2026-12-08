@@ -22,12 +22,10 @@ export async function GET(
 
 	const { id } = await params;
 	const searchParams = new URL(req.url).searchParams;
-	const search = searchParams.get("search")?.trim();
+	const search = searchParams.get("search")?.trim() || undefined;
 	const pagination = { page: searchParams.get("page"), pageSize: searchParams.get("pageSize") };
-	const options = search || searchParams.has("page") || searchParams.has("pageSize")
-		? { ...normalizePagination(pagination), search }
-		: undefined;
-	if (options && (options.page < 1 || !Number.isSafeInteger(options.page * options.pageSize + 1))) {
+	const options = { ...normalizePagination(pagination), search };
+	if (options.page < 1 || !Number.isSafeInteger(options.page * options.pageSize + 1)) {
 		return Response.json({ data: null, error: "Página inválida" } satisfies GetProveedorProductosResponse, { status: 400 });
 	}
 	const supabase = await createClient();

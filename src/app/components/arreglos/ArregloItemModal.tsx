@@ -3,9 +3,8 @@
 import React, { useEffect, useMemo, useState } from "react";
 import Modal from "@/app/components/ui/Modal";
 import Can from "@/app/components/auth/Can";
-import Autocomplete, { AutocompleteOption } from "@/app/components/ui/Autocomplete";
-import StockBreakdownBadge, { createStockOption } from "@/app/components/stock/StockBreakdownBadge";
-import { getStockBreakdown } from "@/lib/stock";
+import StockBreakdownBadge from "@/app/components/stock/StockBreakdownBadge";
+import StockAutocomplete from "@/app/components/stock/StockAutocomplete";
 import { COLOR, REQUIRED_ICON_COLOR } from "@/theme/theme";
 import { useArreglos } from "@/app/providers/ArreglosProvider";
 import { useInventario } from "@/app/providers/InventarioProvider";
@@ -56,19 +55,6 @@ export default function ArregloItemModal({ open, onClose, onSubmitSuccess, arreg
   }, [inventario, stockId]);
 
   const stockActual = selectedStockItem ? safeNumber(selectedStockItem.stockActual) : null;
-
-  const productoOptions: AutocompleteOption[] = useMemo(() => {
-    return (inventario ?? []).map((s) => {
-      const b = getStockBreakdown(s);
-      const cod = s.codigo ? `${s.codigo} · ` : "";
-      return createStockOption({
-        value: s.id,
-        label: s.nombre,
-        codePrefix: cod,
-        breakdown: b,
-      });
-    });
-  }, [inventario]);
 
   const submitting = loading;
 
@@ -243,14 +229,14 @@ export default function ArregloItemModal({ open, onClose, onSubmitSuccess, arreg
               <label style={styles.label}>
                 Producto <span aria-hidden="true" style={styles.required}>*</span>
               </label>
-              <Autocomplete
-                options={productoOptions}
+              <StockAutocomplete
+                tallerId={tallerId}
                 value={stockId}
-                onChange={(v) => {
+                onChange={(v, found) => {
                   setStockId(v);
-                  const found = inventario.find((s) => s.id === v);
-                  if (found && montoUnitario.trim().length === 0) {
-                    setMontoUnitario(String(safeNumber(found.precioUnitario) || 0));
+                  const item = found ?? inventario.find((s) => s.id === v);
+                  if (item && montoUnitario.trim().length === 0) {
+                    setMontoUnitario(String(safeNumber(item.precioUnitario) || 0));
                   }
                 }}
                 placeholder={isLoading ? "Cargando inventario..." : "Buscar producto..."}

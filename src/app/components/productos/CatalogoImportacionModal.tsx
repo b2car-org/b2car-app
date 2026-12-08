@@ -6,6 +6,8 @@ import { AlertCircle, ArrowLeft, ArrowRight, Check, CircleCheck, Download, FileS
 import Button from "@/app/components/ui/Button";
 import Card from "@/app/components/ui/Card";
 import Dropdown from "@/app/components/ui/Dropdown";
+import DropdownMultiSelect from "@/app/components/ui/DropdownMultiSelect";
+import { useTenant } from "@/app/providers/TenantProvider";
 import IconInput from "@/app/components/ui/IconInput";
 import Modal from "@/app/components/ui/Modal";
 import { tabNavStyles } from "@/app/components/ui/tabNavStyles";
@@ -87,6 +89,10 @@ export default function CatalogoImportacionModal({ proveedor, onClose }: {
   const proveedorId = proveedor?.id ?? null;
   const esProveedor = proveedorId !== null;
   const campos = camposCatalogo(esProveedor);
+  const { talleres } = useTenant();
+  const opcionesTalleres = useMemo(() => talleres.map((taller) => ({ value: taller.id, label: taller.nombre })), [talleres]);
+  const [tallerStock, setTallerStock] = useState("");
+  const [tallerIdsAltas, setTallerIdsAltas] = useState<string[]>([]);
   const id = useId();
   const archivoInput = useRef<HTMLInputElement>(null);
   const enfocarPaso = useCallback((titulo: HTMLHeadingElement | null) => titulo?.focus({ preventScroll: true }), []);
@@ -108,7 +114,18 @@ export default function CatalogoImportacionModal({ proveedor, onClose }: {
   const venta = useMonedaPrecio(proveedorId, !vista && mapeo.venta !== undefined);
   const mismaFila = useMemo(() => hojas.length > 1 && hojas.every((item) => item.firma === hojas[0].firma), [hojas]);
   const hojaActual = hojas[hoja];
-  const puedeRevisar = Boolean(mapeo.codigo || (esProveedor && mapeo.codigoProveedor));
+  const variasSucursales = talleres.length > 1;
+  const tallerStockActivo = opcionesTalleres.some((opcion) => opcion.value === tallerStock) ? tallerStock : opcionesTalleres[0]?.value ?? "";
+  const stockMapeado = mapeo.stock !== undefined;
+  const altasRevisadas = useMemo(
+    () => (vista?.revision.filas ?? []).filter((fila) => fila.alta && !fila.error && fila.codigo).map((fila) => fila.codigo as string),
+    [vista],
+  );
+  // Sucursales donde se configura stock de los productos nuevos: una sola sucursal se asigna sola; con columna de stock se elige una; si no, varias.
+  const tallerIdsParaAltas = !variasSucursales ? talleres.map((taller) => taller.id)
+    : stockMapeado ? (tallerStockActivo ? [tallerStockActivo] : [])
+    : tallerIdsAltas.filter((tallerId) => opcionesTalleres.some((opcion) => opcion.value === tallerId));
+  const puedeRevisar = mapeo.codigo !== undefined;
   const paso = resultado ? "Resultado" : vista ? "Revisión" : hojaActual ? "Columnas" : "Archivo";
   const indicePaso = PASOS.indexOf(paso);
   const opcionesColumnas = useMemo(() => [
@@ -124,6 +141,7 @@ export default function CatalogoImportacionModal({ proveedor, onClose }: {
     setArchivo(file.name);
     setHojas([]);
     setMapeo({});
+    setTallerIdsAltas([]);
     compra.reiniciar();
     venta.reiniciar();
     setOcupado(true);
@@ -179,7 +197,9 @@ export default function CatalogoImportacionModal({ proveedor, onClose }: {
     try {
       // Las filas con error no llevan huella: el servidor las ignora al guardar y exige revisar de nuevo si cambian.
       const revisiones = Object.fromEntries(vista.revision.filas.filter((fila) => !fila.error).map((fila) => [fila.indices[0], fila.revision]));
-      const data = await catalogoProductosClient.enviar<ResultadoCatalogo>({ ...vista.lote, accion: "confirmar", clave: vista.clave, revisiones });
+      const data = await catalogoProductosClient.enviar<ResultadoCatalogo>({ ...vista.lote, accion: "confirmar", clave: vista.clave, revisiones,
+        ...(altasRevisadas.length && tallerIdsParaAltas.length ? { altas: altasRevisadas, tallerIds: tallerIdsParaAltas } : {}),
+      });
       setResultado(data);
     } catch (err) {
       if (err instanceof ErrorCatalogo && err.status === 409) setRequiereRevision(true);
@@ -227,6 +247,13 @@ const cerrar = () => { if (!ocupado) onClose(resultado !== null); };
     : "Cargá tu archivo Excel";
   const mostrarCopia = vista?.revision.puedeCopiar && Boolean(resultado?.costos.length) && copiados === null;
   const destino = proveedor ? `el listado de ${proveedor.nombre}` : "el catálogo general";
+  const selectorSucursalesAltas = altasRevisadas.length > 0 && variasSucursales && !stockMapeado && (
+    <div className="grid gap-1 sm:max-w-md">
+      <span className="text-sm font-medium">Sucursales que usarán los productos nuevos</span>
+      <DropdownMultiSelect aria-label="Sucursales donde configurar los productos nuevos" options={opcionesTalleres}
+        value={tallerIdsAltas} onChange={setTallerIdsAltas} disabled={ocupado} placeholder="Sin configurar stock" />
+    </div>
+  );
   const advertenciaVenta = esProveedor && mapeo.venta !== undefined && (
     <p role="note" className="flex items-start gap-2 rounded-lg bg-[var(--color-status-primary-bg-subtle)] px-3 py-2 text-sm">
       <Info size={16} className="mt-0.5 shrink-0 text-[var(--color-accent-primary)]" aria-hidden="true" />
@@ -288,6 +315,7 @@ const cerrar = () => { if (!ocupado) onClose(resultado !== null); };
           ) : vista ? (
             <>
               {advertenciaVenta}
+              {selectorSucursalesAltas}
               <CatalogoRevision revision={vista.revision} lote={vista.lote} disabled={ocupado} />
             </>
           ) : hojaActual ? (
@@ -344,6 +372,13 @@ const cerrar = () => { if (!ocupado) onClose(resultado !== null); };
                                 setError("");
                               }} />
                           </div>
+                          {campo === "stock" && stockMapeado && variasSucursales && (
+                            <div className="grid w-40 gap-1 md:w-52">
+                              <label htmlFor={`${id}-taller-stock`} className="text-xs font-medium">Sucursal</label>
+                              <Dropdown id={`${id}-taller-stock`} ariaLabel="Sucursal del stock" options={opcionesTalleres}
+                                value={tallerStockActivo} disabled={ocupado} style={SELECT_ESTILO} onChange={setTallerStock} />
+                            </div>
+                          )}
                           {configuraPrecio && (
                             <div className="flex items-end gap-2">
                               <div className="grid w-19 gap-1 md:w-28">
@@ -379,8 +414,7 @@ const cerrar = () => { if (!ocupado) onClose(resultado !== null); };
                 </Card>
               </fieldset>
               {!puedeRevisar && <p className={TEXTO_SECUNDARIO}>
-                {esProveedor ? "Asigná Código o Código del Proveedor para identificar los productos."
-                  : "Asigná Código para identificar los productos."}
+                Asigná la columna Código para continuar.
               </p>}
               {!esProveedor && mapeo.categorias !== undefined && <p className={TEXTO_SECUNDARIO}>Separá los nombres de categorías con punto y coma.</p>}
               {advertenciaVenta}

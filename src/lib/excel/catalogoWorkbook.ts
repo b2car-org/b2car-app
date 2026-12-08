@@ -14,6 +14,7 @@ const alias: Partial<Record<CampoCatalogo, RegExp>> = {
   compra: /^costo( unitario| de referencia)?$/,
   venta: /^(precio de venta|pvp)$/,
   categorias: /^categoria$/,
+  stock: /^(stock|existencias?|cantidad|stock actual)$/,
 };
 
 function normalizarEncabezado(texto: string): string {
@@ -100,7 +101,7 @@ function leerCelda(celda: Cell, campo: CampoCatalogo): ValorCatalogo | undefined
 
 export function extraerFilas(hojas: HojaCatalogo[], mapeo: MapeoCatalogo, proveedor: boolean): FilaCatalogo[] {
   const asignadas = camposCatalogo(proveedor).filter((campo) => mapeo[campo] !== undefined);
-  if (!mapeo.codigo && !(proveedor && mapeo.codigoProveedor)) throw new Error("Asigná una columna de código para identificar los productos.");
+  if (mapeo.codigo === undefined) throw new Error("Asigná una columna de código para identificar los productos.");
   const filas: FilaCatalogo[] = [];
   hojas.forEach((hoja, s) => {
     validarEncabezados(hoja, proveedor);

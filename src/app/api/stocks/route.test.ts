@@ -11,8 +11,7 @@ vi.mock("./stocksService", async () => {
     ...actual,
     stocksService: {
       ...actual.stocksService,
-      listAll: vi.fn(),
-      listForTaller: vi.fn(),
+      list: vi.fn(),
       getByTallerProducto: vi.fn(),
       create: vi.fn(),
     },
@@ -73,9 +72,12 @@ describe("/api/stocks", () => {
     } as unknown as SupabaseClient);
   });
 
-  it("GET devuelve lista (sin query params)", async () => {
-    vi.mocked(stocksService.listAll).mockResolvedValue({
+  it("GET devuelve lista paginada (sin query params)", async () => {
+    vi.mocked(stocksService.list).mockResolvedValue({
       data: [createStockItemRow()],
+      total: 120,
+      page: 1,
+      pageSize: 50,
       error: null,
     });
 
@@ -85,20 +87,38 @@ describe("/api/stocks", () => {
     expect(res.status).toBe(200);
     expect(Array.isArray(body.data)).toBe(true);
     expect(body.data).toHaveLength(1);
+    expect(body.pagination).toEqual({ page: 1, pageSize: 50, total: 120, totalPages: 3 });
+    expect(stocksService.list).toHaveBeenCalledWith(expect.anything(), {
+      page: 1,
+      pageSize: 50,
+    });
   });
 
-  it("GET si se invoca con tallerId como filtro, usa listForTaller en vez de listAll", async () => {
+  it("GET pasa tallerId, search, proveedorId y paginación a stocksService.list", async () => {
     const tallerId = "TAL-001";
 
-    vi.mocked(stocksService.listForTaller).mockResolvedValue({
+    vi.mocked(stocksService.list).mockResolvedValue({
       data: [createStockItemRow({ taller_id: tallerId })],
+      total: 1,
+      page: 2,
+      pageSize: 25,
       error: null,
     });
 
-    await GET(new Request(`http://localhost/api/stocks?tallerId=${tallerId}`));
+    const res = await GET(
+      new Request(`http://localhost/api/stocks?tallerId=${tallerId}&search=filtro&proveedorId=PROV-1&page=2&pageSize=25`)
+    );
+    const body = await res.json();
 
-    expect(stocksService.listForTaller).toHaveBeenCalledWith(expect.anything(), tallerId);
-    expect(stocksService.listAll).toHaveBeenCalledTimes(0);
+    expect(res.status).toBe(200);
+    expect(stocksService.list).toHaveBeenCalledWith(expect.anything(), {
+      tallerId,
+      search: "filtro",
+      proveedorId: "PROV-1",
+      page: 2,
+      pageSize: 25,
+    });
+    expect(body.pagination).toEqual({ page: 2, pageSize: 25, total: 1, totalPages: 1 });
   });
 
   it("POST sin productoId devuelve 400", async () => {

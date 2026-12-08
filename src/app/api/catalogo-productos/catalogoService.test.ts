@@ -18,10 +18,22 @@ function fixture() {
     }], error: null }),
     importar: vi.fn().mockResolvedValue({ data: { filas: [], puedeCopiar: false }, error: null }),
     copiar: vi.fn(),
+    productosPorCodigo: vi.fn().mockResolvedValue([{ id: "p9", codigo: "NUEVO" }]),
+    crearStock: vi.fn().mockResolvedValue(null),
   };
 }
 
 describe("servicio de catálogo editable", () => {
+  it("configura stock de los productos nuevos con la cantidad del Excel en cada sucursal", async () => {
+    const repo = fixture();
+    const lote = { proveedorId: null, hojas: ["H"], moneda: "ARS" as const, filas: [{ s: 0, r: 2, codigo: "nuevo", stock: "7" }] };
+    const resultado = await createCatalogoService(repo).configurarStock(
+      supabase, lote, "a62fe43e-bcff-473d-93eb-0b6efe3aa101", { altas: ["NUEVO"], tallerIds: ["t1"] },
+    );
+    expect(resultado).toEqual({ configurados: 1, fallidos: 0 });
+    expect(repo.crearStock).toHaveBeenCalledWith(supabase, expect.objectContaining({ tallerId: "t1", productoId: "p9", cantidad: 7 }));
+  });
+
   it("incluye productos generales sin stock y reimporta el catálogo con ceros y categorías", async () => {
     const repo = fixture();
     const service = createCatalogoService(repo);

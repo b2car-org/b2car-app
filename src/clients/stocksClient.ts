@@ -8,35 +8,41 @@ import type {
 } from "@/app/api/stocks/contracts";
 import { logger } from "@/lib/logger";
 
+export type GetStocksInput = {
+  tallerId?: string;
+  search?: string;
+  proveedorId?: string;
+  page?: number;
+  pageSize?: number;
+  signal?: AbortSignal;
+};
+
 type UpsertStockClientResponse = UpsertStockResponse & {
   status?: number;
 };
 
 export const stocksClient = {
-  async getAll(): Promise<GetStocksResponse> {
+  async getAll(params?: GetStocksInput): Promise<GetStocksResponse> {
     try {
-      const res = await fetch(`/api/stocks`);
+      const sp = new URLSearchParams();
+      if (params?.tallerId?.trim()) sp.set("tallerId", params.tallerId.trim());
+      if (params?.search?.trim()) sp.set("search", params.search.trim());
+      if (params?.proveedorId?.trim()) sp.set("proveedorId", params.proveedorId.trim());
+      if (typeof params?.page === "number") sp.set("page", String(params.page));
+      if (typeof params?.pageSize === "number") sp.set("pageSize", String(params.pageSize));
+      const qs = sp.toString();
+      const res = await fetch(`/api/stocks${qs ? `?${qs}` : ""}`, {
+        ...(params?.signal ? { signal: params.signal } : {}),
+      });
       const body: GetStocksResponse = await res.json();
       if (!res.ok) {
         return { data: null, error: body?.error || `Error ${res.status}` };
       }
-      return { data: body.data || [], error: null };
+      return { data: body.data || [], pagination: body.pagination, error: null };
     } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : "Error cargando stocks";
-      return { data: null, error: message };
-    }
-  },
-
-  async getByTaller(params: { tallerId: string }): Promise<GetStocksResponse> {
-    try {
-      const tallerId = params.tallerId.trim();
-      const res = await fetch(`/api/stocks?tallerId=${encodeURIComponent(tallerId)}`);
-      const body: GetStocksResponse = await res.json();
-      if (!res.ok) {
-        return { data: null, error: body?.error || `Error ${res.status}` };
+      if (err instanceof Error && err.name === "AbortError") {
+        throw err;
       }
-      return { data: body.data || [], error: null };
-    } catch (err: unknown) {
       const message = err instanceof Error ? err.message : "Error cargando stocks";
       return { data: null, error: message };
     }

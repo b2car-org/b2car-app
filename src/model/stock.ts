@@ -7,6 +7,12 @@ export type StockMovement = {
   motivo: string;
 };
 
+export type StockProveedorCatalogo = {
+  proveedorId: string;
+  codigoProveedor: string | null;
+  costoReferencia: number;
+};
+
 export type StockItem = {
   id: string;
   productoId: string;
@@ -27,5 +33,6 @@ export type StockItem = {
   showInStock: boolean;
   ultimaActualizacion: string;
   historialMovimientos: StockMovement[];
+  proveedorCatalogo?: StockProveedorCatalogo | null;
 };
 

@@ -4,12 +4,11 @@ import React, { useEffect, useMemo } from "react";
 import { BREAKPOINTS, COLOR, REQUIRED_ICON_COLOR } from "@/theme/theme";
 import { css } from "@emotion/react";
 import NumberInput from "@/app/components/ui/NumberInput";
-import Autocomplete, { type AutocompleteOption } from "@/app/components/ui/Autocomplete";
+import ProductoAutocomplete from "@/app/components/productos/ProductoAutocomplete";
 import ProductoFormFields, {
     type ProductoFormFieldsValues,
     validateProductoForm,
 } from "@/app/components/productos/ProductoFormFields";
-import { useProductos } from "@/app/providers/ProductosProvider";
 import { isValidStockLevels } from "@/lib/stock";
 
 export const CREATE_PRODUCTO_VALUE = "__create_producto__";
@@ -50,25 +49,7 @@ export default function StockFormFields({
     categoriasDisponibles,
     onValidityChange,
 }: Props) {
-    const { productos } = useProductos();
-
     const isCreatingProducto = values.productId === CREATE_PRODUCTO_VALUE;
-
-    const productoOptions = useMemo<AutocompleteOption[]>(() => {
-        return [
-            {
-                value: CREATE_PRODUCTO_VALUE,
-                label: "+ Crear producto",
-                secondaryLabel: "Cargar datos del producto nuevo",
-            },
-            ...productos.map((p) => ({
-                value: p.id,
-                label: p.nombre,
-                secondaryLabel: p.codigo,
-                searchText: p.codigo,
-            })),
-        ];
-    }, [productos]);
 
     const isValid = useMemo(() => {
         const base = validateStockForm(values);
@@ -88,20 +69,25 @@ export default function StockFormFields({
             <div css={styles.row}>
                 <div style={styles.fieldWide}>
                     <label style={styles.label}>Producto</label>
-                    <Autocomplete
-                        options={productoOptions}
+                    <ProductoAutocomplete
                         value={values.productId}
                         onChange={(next) => {
                             if (next === CREATE_PRODUCTO_VALUE) {
                                 onChange({ productId: next });
                                 return;
                             }
-
                             onChange({
                                 productId: next,
                                 productDraft: EMPTY_PRODUCT_DRAFT,
                             });
                         }}
+                        prependOptions={[
+                            {
+                                value: CREATE_PRODUCTO_VALUE,
+                                label: "+ Crear producto",
+                                secondaryLabel: "Cargar datos del producto nuevo",
+                            },
+                        ]}
                         placeholder="Buscar o crear producto..."
                         dataTestId="stock-create-modal-producto-autocomplete"
                     />

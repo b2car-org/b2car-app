@@ -3,7 +3,9 @@
 import React, { useEffect, useRef } from "react";
 import { css } from "@emotion/react";
 import { ChevronDown, Trash2 } from "lucide-react";
-import Autocomplete, { type AutocompleteOption } from "@/app/components/ui/Autocomplete";
+import type { AutocompleteOption } from "@/app/components/ui/Autocomplete";
+import StockAutocomplete from "@/app/components/stock/StockAutocomplete";
+import type { StockItem } from "@/model/stock";
 import Dropdown from "@/app/components/ui/Dropdown";
 import IconButton from "@/app/components/ui/IconButton";
 import { BREAKPOINTS, COLOR } from "@/theme/theme";
@@ -56,6 +58,10 @@ type Props = {
   stockSelectionDisabled?: boolean;
   loadingStocks: boolean;
   stockOptions: AutocompleteOption[];
+  tallerId?: string;
+  proveedorId?: string;
+  excludedStockIds?: ReadonlySet<string>;
+  getCodePrefix?: (stock: StockItem) => string;
   getDefaultUnitarioForStockId?: (stockId: string) => number | null;
   getDefaultIvaAlicuotaIdForStockId?: (stockId: string) => number | null;
   getStockActualForStockId?: (stockId: string) => number | undefined;
@@ -89,6 +95,10 @@ export default function OperacionLineaEditor({
   stockSelectionDisabled = false,
   loadingStocks,
   stockOptions,
+  tallerId,
+  proveedorId,
+  excludedStockIds,
+  getCodePrefix,
   getDefaultUnitarioForStockId,
   getDefaultIvaAlicuotaIdForStockId,
   getStockActualForStockId,
@@ -339,8 +349,12 @@ export default function OperacionLineaEditor({
       </div>
       <div data-mobile-field="" data-mobile-field-full="" onFocusCapture={onMobileActivate}>
         <span css={styles.mobileFieldLabel}>Producto</span>
-        <Autocomplete
+        <StockAutocomplete
           options={stockOptions}
+          tallerId={tallerId}
+          proveedorId={proveedorId}
+          excludedIds={excludedStockIds}
+          getCodePrefix={getCodePrefix}
           value={linea.stockId}
           onChange={onStockChange}
           placeholder={loadingStocks ? "Cargando..." : "Buscar item..."}

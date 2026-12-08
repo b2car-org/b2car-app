@@ -1,6 +1,6 @@
 import type { PostgrestError, SupabaseClient } from "@supabase/supabase-js";
 import { ServiceError, toServiceError } from "@/app/api/serviceError";
-import { calculatePaginationRange, sliceWithHasMore, type NormalizedPagination } from "@/lib/pagination";
+import { calculatePaginationRange, normalizePagination, sliceWithHasMore, type NormalizedPagination } from "@/lib/pagination";
 import type { ProductoProveedorDTO } from "@/model/dtos";
 
 export type ListarProductosProveedorOptions = NormalizedPagination & { search?: string };
@@ -113,18 +113,13 @@ export const supabaseProductosProveedoresRepository: ProductosProveedoresReposit
 				.or(`nombre.imatch.${pattern},codigo.imatch.${pattern}`, { referencedTable: "coincidencia" })
 				.or(`codigo_proveedor.imatch.${pattern},coincidencia.not.is.null`);
 		}
-		if (options) {
-			const { from, to } = calculatePaginationRange(options.page, options.pageSize);
-			query = query.range(from, to + 1);
-		}
-
+		const { page, pageSize } = normalizePagination(options);
+		const { from, to } = calculatePaginationRange(page, pageSize);
+		query = query.range(from, to + 1);
 		const { data, error } = await query.overrideTypes<Record<string, unknown>[], { merge: false }>();
 		if (error) return { data: [], error: toServiceError(error) ?? error };
-		if (options) {
-			const { items, hasMore } = sliceWithHasMore(data ?? [], options.pageSize);
-			return { data: items.map(mapRowToDTO), page: { hasMore }, error: null };
-		}
-		return { data: (data ?? []).map(mapRowToDTO), error: null };
+		const { items, hasMore } = sliceWithHasMore(data ?? [], pageSize);
+		return { data: items.map(mapRowToDTO), page: { hasMore }, error: null };
 	},
 
 	async listarPorProducto(supabase: SupabaseClient, productoId: string) {

@@ -4,10 +4,30 @@ import type { CreateProductoRequest, CreateProductoResponse, GetProductosRespons
 import { createClient } from "@/supabase/server";
 import { requirePermission } from "@/lib/requirePermission";
 import { Permission } from "@/lib/permissions";
-import { productosService, type ProductoRow, type ProductoWithStocksRow } from "./productosService";
+import { buildPaginationMeta, normalizePagination } from "@/lib/pagination";
+import type { StockStatus } from "@/lib/stock";
+import {
+  PRODUCTOS_MAX_PAGE_SIZE,
+  PRODUCTOS_PAGE_SIZE,
+  productosService,
+  type ProductoRow,
+  type ProductoWithStocksRow,
+} from "./productosService";
 import type { StockRow } from "../stocks/stocksService";
 import { mapStockRow } from "../stocks/stocksMapper";
 import { ServiceError } from "../serviceError";
+
+const VALID_ESTADOS = new Set<StockStatus>(["critico", "bajo", "alto", "normal"]);
+const VALID_VISIBILIDADES = new Set(["inventario", "esporadico", "todos"]);
+
+function parseCategoriasParam(searchParams: URLSearchParams): string[] | undefined {
+  const raw = [...searchParams.getAll("categorias"), ...searchParams.getAll("categoria")];
+  const parsed = raw
+    .flatMap((entry) => entry.split(","))
+    .map((entry) => entry.trim())
+    .filter(Boolean);
+  return parsed.length > 0 ? Array.from(new Set(parsed)) : undefined;
+}
 
 function mapProductoBase(row: ProductoRow): Omit<ProductoDTO, "talleresConStock"> {
   return {
@@ -40,16 +60,56 @@ export async function GET(req: Request) {
   if (authError) return authError;
 
   const url = new URL(req.url);
-  const proveedorId = url.searchParams.get("proveedorId") || url.searchParams.get("proveedor_id") || undefined;
+  const searchParams = url.searchParams;
+  const search = searchParams.get("search")?.trim() || undefined;
+  const categorias = parseCategoriasParam(searchParams);
+  const tallerId = searchParams.get("tallerId")?.trim() || undefined;
+  const rawEstado = searchParams.get("estado")?.trim();
+  const estado = rawEstado && VALID_ESTADOS.has(rawEstado as StockStatus)
+    ? (rawEstado as StockStatus)
+    : undefined;
+  const rawVisibilidad = searchParams.get("visibilidad")?.trim();
+  const visibilidad = rawVisibilidad && VALID_VISIBILIDADES.has(rawVisibilidad)
+    ? (rawVisibilidad as "inventario" | "esporadico" | "todos")
+    : undefined;
+  const proveedorId = searchParams.get("proveedorId") || searchParams.get("proveedor_id") || undefined;
+  const { page, pageSize } = normalizePagination(
+    { page: searchParams.get("page"), pageSize: searchParams.get("pageSize") },
+    { defaultPageSize: PRODUCTOS_PAGE_SIZE, maxPageSize: PRODUCTOS_MAX_PAGE_SIZE }
+  );
 
   const supabase = await createClient();
 
-  const { data, error } = await productosService.list(supabase, { proveedorId });
+  const { data, total, stats, error } = await productosService.list(supabase, {
+    ...(search ? { search } : {}),
+    ...(categorias ? { categorias } : {}),
+    ...(tallerId ? { tallerId } : {}),
+    ...(estado ? { estado } : {}),
+    ...(visibilidad ? { visibilidad } : {}),
+    ...(proveedorId ? { proveedorId } : {}),
+    page,
+    pageSize,
+  });
   if (error) {
-    return Response.json({ data: [], error: "Error listando productos" } satisfies GetProductosResponse, { status: 500 });
+    return Response.json(
+      {
+        data: [],
+        pagination: buildPaginationMeta(page, pageSize, 0),
+        error: "Error listando productos",
+      } satisfies GetProductosResponse,
+      { status: 500 }
+    );
   }
 
-  return Response.json({ data: (data ?? []).map(mapProducto), error: null } satisfies GetProductosResponse, { status: 200 });
+  return Response.json(
+    {
+      data: (data ?? []).map(mapProducto),
+      pagination: buildPaginationMeta(page, pageSize, total),
+      stats,
+      error: null,
+    } satisfies GetProductosResponse,
+    { status: 200 }
+  );
 }
 
 export async function POST(req: Request) {

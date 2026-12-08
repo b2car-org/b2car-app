@@ -142,5 +142,61 @@ describe("stocksMapper", () => {
     expect(itemDto.cantidad_disponible).toBe(4);
     expect(itemDto.producto?.nombre).toBe("Aceite 10W40");
     expect(itemDto.producto?.iva_alicuota_id).toBe(4);
+    expect("proveedor_catalogo" in itemDto).toBe(false);
+  });
+
+  it("mapStockItemRow mapea proveedor_catalogo cuando viene productos_proveedores y lo omite si está vacío", () => {
+    const baseRow: StockItemRow = {
+      id: "STK-1",
+      tenant_id: "TEN-1",
+      taller_id: "TAL-1",
+      producto_id: "PROD-1",
+      cantidad: 5,
+      cantidad_reservada: 0,
+      cantidad_pendiente: 0,
+      stock_minimo: 1,
+      stock_maximo: 10,
+      created_at: "2026-01-01T00:00:00Z",
+      updated_at: "2026-01-02T00:00:00Z",
+      productos: {
+        id: "PROD-1",
+        tenantId: "TEN-1",
+        codigo: "COD-1",
+        nombre: "Filtro",
+        marca: null,
+        modelo: null,
+        descripcion: null,
+        precio_unitario: 1500,
+        costo_unitario: 1000,
+        iva_alicuota_id: 5,
+        categorias: [],
+        show_in_stock: true,
+        created_at: "2026-01-01T00:00:00Z",
+        updated_at: "2026-01-02T00:00:00Z",
+        productos_proveedores: [
+          {
+            proveedor_id: "PROV-1",
+            codigo_proveedor: "SKU-PROV-1",
+            costo_referencia: 850,
+          },
+        ],
+      },
+    };
+
+    const withCatalogo = mapStockItemRow(baseRow);
+    expect(withCatalogo.proveedor_catalogo).toEqual({
+      proveedor_id: "PROV-1",
+      codigo_proveedor: "SKU-PROV-1",
+      costo_referencia: 850,
+    });
+
+    const emptyCatalogo = mapStockItemRow({
+      ...baseRow,
+      productos: {
+        ...baseRow.productos,
+        productos_proveedores: [],
+      },
+    });
+    expect("proveedor_catalogo" in emptyCatalogo).toBe(false);
   });
 });

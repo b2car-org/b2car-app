@@ -1,7 +1,9 @@
 import type { PostgrestError } from "@supabase/supabase-js";
 import { createClient } from "@/supabase/server";
 import { buildExcelResponse } from "@/lib/excel/excelExportBuilder";
-import { camposCatalogo, MAX_CATALOGO_FILAS, MAX_CATALOGO_REQUEST, type LoteCatalogo } from "@/lib/excel/catalogoImportacion";
+import {
+  camposCatalogo, MAX_CATALOGO_FILAS, MAX_CATALOGO_REQUEST, MAX_TALLERES_STOCK, type LoteCatalogo, type StockAltasCatalogo,
+} from "@/lib/excel/catalogoImportacion";
 import { logger } from "@/lib/logger";
 import { Permission } from "@/lib/permissions";
 import { requirePermission } from "@/lib/requirePermission";
@@ -47,6 +49,14 @@ function esLote(value: Record<string, unknown>, proveedorId: string | null): val
     && typeof fila.s === "number" && Number.isInteger(fila.s) && fila.s >= 0 && fila.s < totalHojas
     && Object.entries(fila).every(([campo, dato]) => campo === "s" || campo === "r" || (campos.has(campo)
       && ((typeof dato === "string" && !dato.includes("\0")) || (typeof dato === "number" && Number.isFinite(dato))))));
+}
+
+function leerStockAltas(body: Record<string, unknown>): StockAltasCatalogo | null {
+  const { altas, tallerIds } = body;
+  if (!Array.isArray(altas) || !Array.isArray(tallerIds) || !altas.length || !tallerIds.length) return null;
+  if (altas.length > MAX_CATALOGO_FILAS || tallerIds.length > MAX_TALLERES_STOCK) return null;
+  if (!altas.every((codigo) => typeof codigo === "string" && codigo.length <= 200) || !tallerIds.every((id) => isValidUuid(id))) return null;
+  return { altas: altas as string[], tallerIds: [...new Set(tallerIds as string[])] };
 }
 
 async function leerRequest(req: Request): Promise<unknown> {
@@ -133,5 +143,14 @@ export async function POST(req: Request) {
     confirmacion = { clave, revisiones: revisiones as Record<string, string> };
   }
   const { data, error } = await catalogoService.importar(supabase, body, confirmacion);
-  return error ? errorCatalogo(error, body) : Response.json({ data });
+  if (error) return errorCatalogo(error, body);
+  const stock = leerStockAltas(body);
+  if (confirmacion && stock && esObjeto(data)) {
+    try {
+      return Response.json({ data: { ...data, stock: await catalogoService.configurarStock(supabase, body, confirmacion.clave, stock) } });
+    } catch {
+      return Response.json({ data: { ...data, stock: { configurados: 0, fallidos: stock.altas.length * stock.tallerIds.length } } });
+    }
+  }
+  return Response.json({ data });
 }

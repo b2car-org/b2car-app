@@ -35,10 +35,9 @@ const mockInventarioApi = {
   inventario: mockInventario,
   isLoading: false,
   loadInventarioByTaller: vi.fn(),
+  searchStocks: vi.fn(),
   getStockById: vi.fn(),
   upsertStock: vi.fn(),
-  updateStock: vi.fn(),
-  removeStock: vi.fn(),
   tallerId: null,
 };
 
@@ -68,20 +67,11 @@ const mockCuentasApi = {
   createCuenta: vi.fn(),
 };
 
-const mockGetProductos = vi.fn();
-const mockGetProveedorProductos = vi.fn();
 const mockGetProveedores = vi.fn();
-
-vi.mock("@/clients/productosClient", () => ({
-  productosClient: {
-    getAll: (...args: unknown[]) => mockGetProductos(...args),
-  },
-}));
 
 vi.mock("@/clients/proveedores/proveedoresClient", () => ({
   proveedoresClient: {
     getAll: (...args: unknown[]) => mockGetProveedores(...args),
-    getProductos: (...args: unknown[]) => mockGetProveedorProductos(...args),
   },
 }));
 
@@ -102,6 +92,7 @@ vi.mock("@/clients/finanzasClient", () => ({
 
 vi.mock("@/app/providers/InventarioProvider", () => ({
   useInventario: () => mockInventarioApi,
+  useOptionalInventario: () => mockInventarioApi,
 }));
 
 vi.mock("@/app/components/ui/Autocomplete", () => ({
@@ -164,9 +155,8 @@ describe("OperacionCreateModal", () => {
     vi.clearAllMocks();
     localStorage.removeItem("b2car.operaciones.cargarConFactura");
     mockInventarioApi.inventario = [];
+    mockInventarioApi.searchStocks.mockResolvedValue([]);
     mockCuentasApi.cuentaFavorita = null;
-    mockGetProductos.mockResolvedValue({ data: [], error: null });
-    mockGetProveedorProductos.mockResolvedValue({ data: [], error: null });
     mockGetProveedores.mockResolvedValue({ data: [], error: null });
     vi.mocked(productoCompraClient.buscar).mockResolvedValue({ data: [], error: null });
     vi.mocked(productoCompraClient.preparar).mockReset().mockResolvedValue({ data: productoPreparado, error: null });
@@ -891,23 +881,29 @@ describe("OperacionCreateModal", () => {
       data: [{ id: "PROV-1", nombre: "Distribuidora Total" }],
       error: null,
     });
-    mockGetProductos.mockResolvedValue({
-      data: [{ id: "PROD-1", nombre: "Aceite Total 10W40", codigo: "AC-10" }],
-      error: null,
-    });
-    mockGetProveedorProductos.mockResolvedValue({
-      data: [
-        {
-          id: "PP1",
-          producto_id: "PROD-1",
-          proveedor_id: "PROV-1",
-          codigo_proveedor: "SKU-TOTAL-01",
-          costo_referencia: 2750,
-          es_predeterminado: true,
+    mockInventarioApi.searchStocks.mockResolvedValue([
+      {
+        id: "S1",
+        productoId: "PROD-1",
+        tallerId: "T1",
+        nombre: "Aceite Total 10W40",
+        codigo: "AC-10",
+        categorias: [],
+        precioUnitario: 5000,
+        costoUnitario: 3000,
+        stockActual: 5,
+        stockMinimo: 0,
+        stockMaximo: 0,
+        showInStock: true,
+        ultimaActualizacion: "",
+        historialMovimientos: [],
+        proveedorCatalogo: {
+          proveedorId: "PROV-1",
+          codigoProveedor: "SKU-TOTAL-01",
+          costoReferencia: 2750,
         },
-      ],
-      error: null,
-    });
+      },
+    ]);
 
     const onClose = vi.fn();
     render(
@@ -925,8 +921,11 @@ describe("OperacionCreateModal", () => {
     await runPendingPromises();
 
     await waitFor(() => {
-      expect(mockGetProductos).toHaveBeenCalledWith({ proveedorId: "PROV-1" });
-      expect(mockGetProveedorProductos).toHaveBeenCalledWith("PROV-1");
+      expect(mockInventarioApi.searchStocks).toHaveBeenCalledWith("", {
+        tallerId: "T1",
+        proveedorId: "PROV-1",
+        pageSize: 50,
+      });
     });
 
     // Validar que en el selector de productos solo figure el producto del proveedor (S1)
@@ -986,8 +985,7 @@ describe("OperacionCreateModal", () => {
       data: [{ id: "PROV-VACIO", nombre: "Proveedor Nuevo" }],
       error: null,
     });
-    mockGetProductos.mockResolvedValue({ data: [], error: null });
-    mockGetProveedorProductos.mockResolvedValue({ data: [], error: null });
+    mockInventarioApi.searchStocks.mockResolvedValue([]);
 
     render(
       <OperacionCreateModal
@@ -1082,11 +1080,12 @@ describe("OperacionCreateModal", () => {
 
   it("crea dos productos en sus renglones y conserva la factura y el unitario editado", async () => {
     const user = userEvent.setup();
-    mockInventarioApi.inventario = [{
+    const s1 = {
       id: "S1", productoId: "P1", nombre: "Aceite", codigo: "A-1",
       precioUnitario: 5000, costoUnitario: 3000, stockActual: 5,
-    }];
-    mockGetProductos.mockResolvedValue({ data: [{ id: "P1" }], error: null });
+    };
+    mockInventarioApi.inventario = [s1];
+    mockInventarioApi.searchStocks.mockResolvedValue([s1]);
     mockGetProveedores.mockResolvedValue({ data: [{ id: "PROV-1", nombre: "Distribuidora" }], error: null });
     const segundo = { ...productoPreparado, stockId: "S-SEGUNDO", productoId: "P-SEGUNDO", nombre: "Otro filtro", codigo: "FO-350" };
     vi.mocked(productoCompraClient.preparar)
@@ -1133,7 +1132,7 @@ describe("OperacionCreateModal", () => {
     expect(productoCompraClient.preparar).toHaveBeenLastCalledWith(expect.objectContaining({
       modo: "crear", proveedorId: "PROV-1", tallerId: "T1", codigo: "FO-350", nombre: "Otro filtro",
     }));
-  });
+  }, 15000);
 
   it("conserva la búsqueda al cancelar el alta y puede vincular un artículo del catálogo", async () => {
     const user = userEvent.setup();

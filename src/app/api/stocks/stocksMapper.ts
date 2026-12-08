@@ -1,8 +1,10 @@
-import type { ProductoDTO, StockDTO, StockItemDTO } from "@/model/dtos";
-import type { StockRow, StockItemRow } from "./stocksService";
+import type { ProductoDTO, StockDTO, StockItemDTO, StockProveedorCatalogoDTO } from "@/model/dtos";
+import type { StockRow, StockItemRow, StockProductoProveedorRow } from "./stocksService";
 import type { ProductoRow } from "../productos/productosService";
 
-export type ProductoJoinRow = ProductoRow & { provedor?: string | null };
+export type ProductoJoinRow = ProductoRow & {
+  productos_proveedores?: StockProductoProveedorRow[] | null;
+};
 
 export function mapStockRow(row: StockRow): StockDTO {
   return {
@@ -43,10 +45,24 @@ export function mapProducto(row: ProductoJoinRow | null): ProductoDTO | null {
   };
 }
 
+function mapProveedorCatalogo(
+  rows?: StockProductoProveedorRow[] | null
+): StockProveedorCatalogoDTO | null {
+  const first = Array.isArray(rows) ? rows[0] : null;
+  if (!first) return null;
+  return {
+    proveedor_id: first.proveedor_id,
+    codigo_proveedor: first.codigo_proveedor ?? null,
+    costo_referencia: Number(first.costo_referencia) || 0,
+  };
+}
+
 export function mapStockItemRow(row: StockItemRow): StockItemDTO {
+  const proveedorCatalogo = mapProveedorCatalogo(row.productos?.productos_proveedores);
   return {
     ...mapStockRow(row),
     producto: mapProducto(row.productos ?? null),
+    ...(proveedorCatalogo ? { proveedor_catalogo: proveedorCatalogo } : {}),
   };
 }
 

@@ -1,11 +1,15 @@
 import type { PostgrestError, SupabaseClient } from "@supabase/supabase-js";
 import { ServiceError, toServiceError } from "@/app/api/serviceError";
+import { normalizePagination } from "@/lib/pagination";
+import type { ProductosStats } from "./contracts";
 import {
+  EMPTY_PRODUCTOS_STATS,
   type ProductoRow,
   type ProductoWithStocksRow,
   type CreateProductoInput,
   type ProductoRepository,
   type ListProductosFilters,
+  type ListProductosResult,
   supabaseProductoRepository,
 } from "./productoRepository";
 
@@ -15,17 +19,46 @@ export type {
   CreateProductoInput,
   ProductoRepository,
   ListProductosFilters,
+  ListProductosResult,
+  ProductosStats,
 };
+
+export const PRODUCTOS_PAGE_SIZE = 50;
+export const PRODUCTOS_MAX_PAGE_SIZE = 200;
 
 export function createProductosService(repo: ProductoRepository = supabaseProductoRepository) {
   return {
     async list(
       supabase: SupabaseClient,
       filters?: ListProductosFilters
-    ): Promise<{ data: ProductoWithStocksRow[]; error: ServiceError | null }> {
-      const { data, error } = await repo.list(supabase, filters);
-      if (error) return { data: [], error: toServiceError(error) };
-      return { data, error: null };
+    ): Promise<{
+      data: ProductoWithStocksRow[];
+      total: number;
+      stats: ProductosStats;
+      page: number;
+      pageSize: number;
+      error: ServiceError | null;
+    }> {
+      const { page, pageSize } = normalizePagination(
+        { page: filters?.page, pageSize: filters?.pageSize },
+        { defaultPageSize: PRODUCTOS_PAGE_SIZE, maxPageSize: PRODUCTOS_MAX_PAGE_SIZE }
+      );
+      const { data, total, stats, error } = await repo.list(supabase, {
+        ...filters,
+        page,
+        pageSize,
+      });
+      if (error) {
+        return {
+          data: [],
+          total: 0,
+          stats: { ...EMPTY_PRODUCTOS_STATS },
+          page,
+          pageSize,
+          error: toServiceError(error),
+        };
+      }
+      return { data, total, stats, page, pageSize, error: null };
     },
 
     async getById(
@@ -65,17 +98,6 @@ export function createProductosService(repo: ProductoRepository = supabaseProduc
     ): Promise<{ data: ProductoRow | null; error: ServiceError | null }> {
       const { data, error } = await repo.create(supabase, payload);
       if (error) return { data: null, error: toServiceError(error) };
-      return { data, error: null };
-    },
-
-    async updateById(
-      supabase: SupabaseClient,
-      id: string,
-      patch: Partial<ProductoRow>
-    ): Promise<{ data: ProductoRow | null; error: ServiceError | PostgrestError | null }> {
-      const { data, error } = await repo.updateById(supabase, id, patch);
-      if (error) return { data: null, error };
-      if (!data) return { data: null, error: ServiceError.NotFound };
       return { data, error: null };
     },
 

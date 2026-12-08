@@ -1,7 +1,18 @@
 import type { ProductoDTO, ProductoDetailDTO } from "@/model/dtos";
+import type { PaginationMeta } from "@/lib/pagination";
+
+export type ProductosStats = {
+  total: number;
+  criticos: number;
+  bajos: number;
+  altos: number;
+  normales: number;
+};
 
 export type GetProductosResponse = {
   data: ProductoDTO[] | null;
+  pagination?: PaginationMeta;
+  stats?: ProductosStats;
   error?: string | null;
 };
 

@@ -2,7 +2,10 @@
 
 import React from "react";
 import { safeInt, safeNumber } from "@/lib/numbers";
-import Autocomplete, { type AutocompleteOption } from "@/app/components/ui/Autocomplete";
+import type { AutocompleteOption } from "@/app/components/ui/Autocomplete";
+import StockAutocomplete from "@/app/components/stock/StockAutocomplete";
+import { Plus } from "lucide-react";
+import { NEW_PRODUCT_VALUE } from "./repuestoValidator";
 import { InlineEditorProvider } from "@/app/components/arreglos/lineas/shared/InlineEditorContext";
 import EditableLineaCard from "@/app/components/arreglos/lineas/shared/EditableLineaCard";
 import NewProductLineaCard from "@/app/components/arreglos/lineas/shared/NewProductLineaCard";
@@ -158,8 +161,17 @@ export default function RepuestoEditor({
   ) : (
     <EditableLineaCard
       top={
-        <Autocomplete
+        <StockAutocomplete
           options={stockOptions}
+          prependOptions={[
+            {
+              value: NEW_PRODUCT_VALUE,
+              label: "Nuevo producto",
+              secondaryLabel: "Crear producto, stock, compra y asignacion",
+              icon: <Plus size={14} />,
+            },
+          ]}
+          tallerId={tallerId}
           value={draft.stockId}
           onChange={(v) => {
             if (stockState.mode === "edit") return;

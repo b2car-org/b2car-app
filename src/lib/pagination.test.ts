@@ -1,7 +1,9 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
+  DEFAULT_CURSOR_BATCH_SIZE,
   buildPaginationMeta,
   calculatePaginationRange,
+  fetchAllByCursor,
   getLimitSentinel,
   normalizePage,
   normalizePageSize,
@@ -109,6 +111,66 @@ describe("pagination helpers", () => {
         total: 0,
         totalPages: 0,
       });
+    });
+  });
+
+  describe("fetchAllByCursor", () => {
+    it("exporta DEFAULT_CURSOR_BATCH_SIZE en 1000", () => {
+      expect(DEFAULT_CURSOR_BATCH_SIZE).toBe(1000);
+    });
+
+    it("pagina múltiples batches usando el último id como cursor y corta cuando batch < batchSize", async () => {
+      const fetchBatch = vi
+        .fn()
+        .mockResolvedValueOnce({ data: [{ id: "1" }, { id: "2" }], error: null })
+        .mockResolvedValueOnce({ data: [{ id: "3" }, { id: "4" }], error: null })
+        .mockResolvedValueOnce({ data: [{ id: "5" }], error: null });
+
+      const result = await fetchAllByCursor(fetchBatch, 2);
+
+      expect(result).toEqual({
+        data: [{ id: "1" }, { id: "2" }, { id: "3" }, { id: "4" }, { id: "5" }],
+        error: null,
+      });
+      expect(fetchBatch).toHaveBeenCalledTimes(3);
+      expect(fetchBatch).toHaveBeenNthCalledWith(1, undefined, 2);
+      expect(fetchBatch).toHaveBeenNthCalledWith(2, "2", 2);
+      expect(fetchBatch).toHaveBeenNthCalledWith(3, "4", 2);
+    });
+
+    it("devuelve lista vacía sin volver a consultar cuando el primer batch está vacío o es null", async () => {
+      const emptyBatch = vi.fn().mockResolvedValueOnce({ data: [], error: null });
+      expect(await fetchAllByCursor(emptyBatch, 10)).toEqual({ data: [], error: null });
+      expect(emptyBatch).toHaveBeenCalledTimes(1);
+
+      const nullBatch = vi.fn().mockResolvedValueOnce({ data: null, error: null });
+      expect(await fetchAllByCursor(nullBatch, 10)).toEqual({ data: [], error: null });
+      expect(nullBatch).toHaveBeenCalledTimes(1);
+    });
+
+    it("corta cuando un batch lleno es seguido por un batch vacío", async () => {
+      const fetchBatch = vi
+        .fn()
+        .mockResolvedValueOnce({ data: [{ id: "1" }, { id: "2" }], error: null })
+        .mockResolvedValueOnce({ data: [], error: null });
+
+      const result = await fetchAllByCursor(fetchBatch, 2);
+
+      expect(result).toEqual({ data: [{ id: "1" }, { id: "2" }], error: null });
+      expect(fetchBatch).toHaveBeenCalledTimes(2);
+    });
+
+    it("propaga el error y devuelve data vacía si falla cualquier batch", async () => {
+      const dbError = { message: "DB error" };
+      const fetchBatch = vi
+        .fn()
+        .mockResolvedValueOnce({ data: [{ id: "1" }, { id: "2" }], error: null })
+        .mockResolvedValueOnce({ data: null, error: dbError });
+
+      const result = await fetchAllByCursor(fetchBatch, 2);
+
+      expect(result).toEqual({ data: [], error: dbError });
+      expect(fetchBatch).toHaveBeenCalledTimes(2);
     });
   });
 });

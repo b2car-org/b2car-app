@@ -102,3 +102,32 @@ export function buildPaginationMeta(page: number, pageSize: number, total: numbe
   };
 }
 
+export const DEFAULT_CURSOR_BATCH_SIZE = 1000;
+
+export async function fetchAllByCursor<T extends { id: string }, E = unknown>(
+  fetchBatch: (cursor: string | undefined, limit: number) => PromiseLike<{ data: T[] | null; error: E | null }>,
+  batchSize = DEFAULT_CURSOR_BATCH_SIZE,
+): Promise<{ data: T[]; error: E | null }> {
+  const safeBatchSize = Math.max(1, Math.trunc(batchSize) || DEFAULT_CURSOR_BATCH_SIZE);
+  const allRows: T[] = [];
+  let cursor: string | undefined;
+
+  while (true) {
+    const { data, error } = await fetchBatch(cursor, safeBatchSize);
+    if (error) {
+      return { data: [], error };
+    }
+    const batch = data ?? [];
+    if (batch.length === 0) {
+      break;
+    }
+    allRows.push(...batch);
+    if (batch.length < safeBatchSize) {
+      break;
+    }
+    cursor = batch[batch.length - 1].id;
+  }
+
+  return { data: allRows, error: null };
+}
+

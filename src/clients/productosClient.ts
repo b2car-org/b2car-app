@@ -10,24 +10,61 @@ import type {
   CreateProductoResponse,
   GetProductoByIdResponse,
   GetProductosResponse,
+  ProductosStats,
   UpdateProductoRequest,
   UpdateProductoResponse,
 } from "@/app/api/productos/contracts";
+import type { StockStatus } from "@/lib/stock";
 import type { Producto, StockRegistro } from "@/app/providers/ProductosProvider";
 
+export type GetProductosInput = {
+  search?: string;
+  categorias?: string[];
+  tallerId?: string;
+  estado?: StockStatus | "";
+  visibilidad?: "inventario" | "esporadico" | "todos";
+  proveedorId?: string;
+  page?: number;
+  pageSize?: number;
+  signal?: AbortSignal;
+};
+
+export type { ProductosStats };
+
 export const productosClient = {
-  async getAll(filters?: { proveedorId?: string }): Promise<GetProductosResponse> {
+  async getAll(filters?: GetProductosInput): Promise<GetProductosResponse> {
     try {
       const params = new URLSearchParams();
+      if (filters?.search?.trim()) params.set("search", filters.search.trim());
+      if (filters?.categorias?.length) {
+        for (const categoria of filters.categorias) {
+          if (categoria.trim()) params.append("categorias", categoria.trim());
+        }
+      }
+      if (filters?.tallerId?.trim()) params.set("tallerId", filters.tallerId.trim());
+      if (filters?.estado) params.set("estado", filters.estado);
+      if (filters?.visibilidad) params.set("visibilidad", filters.visibilidad);
       if (filters?.proveedorId) params.set("proveedorId", filters.proveedorId);
+      if (typeof filters?.page === "number") params.set("page", String(filters.page));
+      if (typeof filters?.pageSize === "number") params.set("pageSize", String(filters.pageSize));
       const qs = params.toString();
-      const res = await fetch(`/api/productos${qs ? `?${qs}` : ""}`);
+      const res = await fetch(`/api/productos${qs ? `?${qs}` : ""}`, {
+        ...(filters?.signal ? { signal: filters.signal } : {}),
+      });
       const body: GetProductosResponse = await res.json();
       if (!res.ok) {
         return { data: null, error: body?.error || `Error ${res.status}` };
       }
-      return { data: body.data || [], error: null };
+      return {
+        data: body.data || [],
+        pagination: body.pagination,
+        stats: body.stats,
+        error: null,
+      };
     } catch (err: unknown) {
+      if (err instanceof Error && err.name === "AbortError") {
+        throw err;
+      }
       const message = err instanceof Error ? err.message : "Error cargando productos";
       return { data: null, error: message };
     }

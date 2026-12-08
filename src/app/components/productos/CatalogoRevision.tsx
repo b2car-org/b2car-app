@@ -21,7 +21,7 @@ const FILTROS = [
   { value: "todas", label: "Todas las filas" },
   { value: "actualizaciones", label: "Actualizaciones" },
   { value: "altas", label: "Productos nuevos" },
-  { value: "vinculos", label: "Vínculos nuevos" },
+  { value: "vinculos", label: "Se asignan al proveedor" },
   { value: "sinCambios", label: "Sin cambios" },
   { value: "errores", label: "Con errores" },
 ];
@@ -36,6 +36,7 @@ const COINCIDE: Record<string, (fila: RevisionFila) => boolean> = {
   errores: (fila) => Boolean(fila.error),
 };
 const PADDING_COSTOS = { padding: "10px" };
+const PADDING_REVISION = { padding: "6px 10px" };
 
 const normalizarBusqueda = (texto: string) => texto.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 
@@ -58,9 +59,9 @@ function ResumenCatalogo({ altas, cambios, vinculos, sinCambios, errores }: {
   altas: number; cambios: number; vinculos?: number; sinCambios: number; errores?: number;
 }) {
   const items = [
-    { label: "Altas", valor: altas },
+    { label: "Productos nuevos", valor: altas },
     { label: "Actualizaciones", valor: cambios },
-    ...(vinculos === undefined ? [] : [{ label: "Vínculos nuevos", valor: vinculos }]),
+    ...(vinculos === undefined ? [] : [{ label: "Se asignan al proveedor", valor: vinculos }]),
     { label: "Sin cambios", valor: sinCambios },
     ...(errores === undefined ? [] : [{ label: "Con errores", valor: errores, alerta: errores > 0 }]),
   ];
@@ -131,7 +132,7 @@ export function CatalogoRevision({ revision, lote, disabled }: {
           className="min-w-52 flex-1 sm:max-w-sm" style={{ height: 36 }}
           onChange={(valor) => { setBusqueda(valor); setPagina(0); }} />
         <Dropdown ariaLabel="Filtrar filas" options={lote.proveedorId ? FILTROS : FILTROS.filter(({ value }) => value !== "vinculos")}
-          value={filtro} disabled={disabled} style={{ width: 166, minHeight: 36 }}
+          value={filtro} disabled={disabled} style={{ width: 210, minHeight: 36 }}
           onChange={(valor) => { setFiltro(valor); setPagina(0); }} />
         <Paginador pagina={pagina} cantidad={filas.length} porPagina={POR_PAGINA_REVISION} cambiar={setPagina} disabled={disabled} />
       </div>
@@ -148,30 +149,32 @@ export function CatalogoRevision({ revision, lote, disabled }: {
           )}
           {filas.slice(pagina * POR_PAGINA_REVISION, (pagina + 1) * POR_PAGINA_REVISION).map((fila) => {
             const origen = fila.indices.map((indice) => lote.filas[indice]);
+            const nombres = [...new Set(origen.map((item) => (item.nombre === undefined ? "" : String(item.nombre).trim())).filter(Boolean))];
             const importeOrigen = origen.find((item) => item.compra !== undefined)?.compra;
             const otrosCampos = fila.campos?.filter((campo) => campo !== "compra" && campo !== "venta");
             return (
               <Table.Row key={fila.indices[0]}>
-                <Table.Cell nowrap={false} style={{ width: "40%", overflowWrap: "anywhere", verticalAlign: "top" }}>
-                  <strong>{fila.codigo ?? "Sin código"}</strong>
-                  <p className="mt-1 text-xs text-[var(--color-text-secondary)]">
+                <Table.Cell nowrap={false} style={{ ...PADDING_REVISION, width: "40%", overflowWrap: "anywhere", verticalAlign: "top" }}>
+                  <p className="leading-tight">
+                    <strong>{fila.codigo ?? "Sin código"}</strong>
+                    {nombres[0] && <span> · {nombres[0]}</span>}
+                  </p>
+                  <p className="mt-1 text-xs leading-tight text-[var(--color-text-secondary)]">
                     {origen.map((item) => `${lote.hojas[item.s]}, fila ${item.r}`).join(" · ")}
                   </p>
+                  <div className="mt-1 flex flex-wrap gap-1">
+                    {fila.error && <Badge color="danger" size="sm">Error</Badge>}
+                    {fila.alta && <Badge color="success" size="sm">Producto nuevo</Badge>}
+                    {fila.vinculo && <Badge color="primary" size="sm">Se asigna al proveedor</Badge>}
+                    {COINCIDE.actualizaciones(fila) && <Badge color="info" size="sm">Actualización</Badge>}
+                    {COINCIDE.sinCambios(fila) && <Badge size="sm">Sin cambios</Badge>}
+                  </div>
                 </Table.Cell>
-                <Table.Cell nowrap={false} style={{ verticalAlign: "top" }}>
+                <Table.Cell nowrap={false} style={{ ...PADDING_REVISION, verticalAlign: "top" }}>
                   {fila.error ? (
-                    <div className="grid justify-items-start gap-2">
-                      <Badge color="danger" size="sm">Error</Badge>
-                      <p className="wrap-anywhere">{fila.error}</p>
-                    </div>
+                    <p className="wrap-anywhere">{fila.error}</p>
                   ) : (
-                    <div className="grid gap-2">
-                      <div className="flex flex-wrap gap-1">
-                        {fila.alta && <Badge color="success" size="sm">Alta</Badge>}
-                        {fila.vinculo && <Badge color="primary" size="sm">Nuevo vínculo</Badge>}
-                        {COINCIDE.actualizaciones(fila) && <Badge color="info" size="sm">Actualización</Badge>}
-                        {COINCIDE.sinCambios(fila) && <Badge size="sm">Sin cambios</Badge>}
-                      </div>
+                    <div className="grid gap-[6px]">
                       {fila.compra && <p>
                         {lote.proveedorId ? "Costo del proveedor" : "Costo general"} {formatArs(fila.compra[0])} → <strong>{formatArs(fila.compra[1])}</strong>
                         {lote.moneda === "USD" && importeOrigen !== undefined && ` (USD ${formatNumberAr(parsearMontoCatalogo(importeOrigen), { maxDecimals: 6 })})`}
@@ -197,6 +200,18 @@ export function CatalogoResultado({ resultado, copiados }: {
 }) {
   return (
     <div className="grid gap-4">
+      {resultado.stock && resultado.stock.configurados > 0 && (
+        <p role="status" className="flex items-center gap-2 rounded-lg bg-[var(--color-status-success-bg-subtle)] px-3 py-2 text-sm">
+          <CircleCheck size={16} className="shrink-0 text-[var(--color-status-success-text)]" aria-hidden="true" />
+          {resultado.stock.configurados === 1 ? "Se configuró 1 stock." : `Se configuraron ${formatNumberAr(resultado.stock.configurados)} stocks.`}
+        </p>
+      )}
+      {resultado.stock && resultado.stock.fallidos > 0 && (
+        <p role="alert" className="flex items-center gap-2 rounded-lg bg-[var(--color-status-warning-bg-subtle)] px-3 py-2 text-sm">
+          <TriangleAlert size={16} className="shrink-0 text-[var(--color-status-warning-text)]" aria-hidden="true" />
+          {formatNumberAr(resultado.stock.fallidos)} stocks no pudieron configurarse. Podés hacerlo desde cada producto.
+        </p>
+      )}
       {resultado.ventaCero.length > 0 && (
         <Card>
           <details>

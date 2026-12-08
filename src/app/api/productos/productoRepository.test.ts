@@ -4,36 +4,56 @@ import { supabaseProductoRepository } from "./productoRepository";
 import { ServiceError } from "@/app/api/serviceError";
 
 describe("supabaseProductoRepository", () => {
-  it("list consulta productos y stocks y los mapea correctamente", async () => {
-    const supabase = {
-      from: vi.fn().mockReturnValue({
-        select: vi.fn().mockReturnValue({
-          order: vi.fn().mockResolvedValue({
-            data: [
-              {
-                id: "p1",
-                nombre: "Aceite",
-                stocks: [{ id: "s1", cantidad: 10 }],
-              },
-              {
-                id: "p2",
-                nombre: "Filtro",
-                stocks: null,
-              },
-            ],
-            error: null,
-          }),
-        }),
-      }),
-    } as unknown as SupabaseClient;
+  it("list consulta rpc_listar_productos_paginados y mapea items, total y stats", async () => {
+    const rpc = vi.fn().mockResolvedValue({
+      data: {
+        items: [
+          {
+            id: "p1",
+            nombre: "Aceite",
+            stocks: [{ id: "s1", cantidad: 10 }],
+          },
+          {
+            id: "p2",
+            nombre: "Filtro",
+            stocks: null,
+          },
+        ],
+        total: 1250,
+        stats: { total: 1250, criticos: 1200, bajos: 20, altos: 10, normales: 20 },
+      },
+      error: null,
+    });
+    const supabase = { rpc } as unknown as SupabaseClient;
 
-    const res = await supabaseProductoRepository.list(supabase);
+    const res = await supabaseProductoRepository.list(supabase, {
+      search: "aceite",
+      categorias: ["Aceites"],
+      tallerId: "tal-1",
+      estado: "critico",
+      visibilidad: "inventario",
+      proveedorId: "prov-1",
+      page: 2,
+      pageSize: 50,
+    });
 
+    expect(rpc).toHaveBeenCalledWith("rpc_listar_productos_paginados", {
+      p_search: "aceite",
+      p_categorias: ["Aceites"],
+      p_taller_id: "tal-1",
+      p_estado: "critico",
+      p_visibilidad: "inventario",
+      p_proveedor_id: "prov-1",
+      p_page: 2,
+      p_page_size: 50,
+    });
     expect(res.error).toBeNull();
     expect(res.data).toHaveLength(2);
     expect(res.data[0].talleresConStock).toBe(1);
     expect(res.data[1].talleresConStock).toBe(0);
     expect(res.data[1].stocks).toEqual([]);
+    expect(res.total).toBe(1250);
+    expect(res.stats).toEqual({ total: 1250, criticos: 1200, bajos: 20, altos: 10, normales: 20 });
   });
 
   it("getById consulta por id", async () => {

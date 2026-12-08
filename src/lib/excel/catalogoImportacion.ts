@@ -12,6 +12,7 @@ export const CAMPOS_CATALOGO = {
   categorias: "Categorías",
   compra: "Precio Compra",
   venta: "Precio Venta",
+  stock: "Stock físico",
 } as const;
 
 export type CampoCatalogo = keyof typeof CAMPOS_CATALOGO;
@@ -29,6 +30,11 @@ export type LoteCatalogo = {
   moneda: "ARS" | "USD";
   cotizacion?: number;
 };
+
+export const MAX_TALLERES_STOCK = 50;
+
+/** Productos nuevos (códigos) y sucursales donde se les configura stock al confirmar la carga. */
+export type StockAltasCatalogo = { altas: string[]; tallerIds: string[] };
 
 export type RevisionFila = {
   indices: number[];
@@ -55,12 +61,19 @@ export type ResultadoCatalogo = {
   sinCambios: number;
   ventaCero: string[];
   costos: CostoCopiable[];
+  stock?: { configurados: number; fallidos: number };
 };
 
 export function camposCatalogo(proveedor: boolean): readonly CampoCatalogo[] {
   return proveedor
-    ? ["codigo", "codigoProveedor", "nombre", "compra", "venta"]
-    : ["codigo", "nombre", "marca", "modelo", "descripcion", "categorias", "compra", "venta"];
+    ? ["codigo", "codigoProveedor", "nombre", "compra", "venta", "stock"]
+    : ["codigo", "nombre", "marca", "modelo", "descripcion", "categorias", "compra", "venta", "stock"];
+}
+
+/** Cantidad entera no negativa del stock físico, o NaN si el valor no es válido. */
+export function parsearStockCatalogo(valor: ValorCatalogo): number {
+  const cantidad = parsearMontoCatalogo(valor);
+  return Number.isInteger(cantidad) && cantidad >= 0 && cantidad <= 2_000_000_000 ? cantidad : NaN;
 }
 
 export function parsearMontoCatalogo(valor: ValorCatalogo): number {

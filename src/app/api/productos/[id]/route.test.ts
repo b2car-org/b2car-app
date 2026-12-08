@@ -17,9 +17,7 @@ vi.mock("../productosService", async () => {
     ...actual,
     productosService: {
       ...actual.productosService,
-      getById: vi.fn(),
       getWithStocksById: vi.fn(),
-      updateById: vi.fn(),
       updateWithStocksById: vi.fn(),
       deleteById: vi.fn(),
     },

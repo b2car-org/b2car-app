@@ -8,11 +8,11 @@ describe("Excel de catálogo", () => {
   it.each(["Precio Unit", "Precio de Lista USD"])("sugiere PN, Descripción y %s sin confundir código ni venta", (precio) => {
     const workbook = new ExcelJS.Workbook();
     const sheet = workbook.addWorksheet("Lista externa");
-    sheet.addRows([["PN", "Descripción", precio, "ALIAS", "Reemplazo"], ["00102", "Filtro", 10, "ABC", "DEF"]]);
+    sheet.addRows([["Código", "PN", "Descripción", precio, "ALIAS", "Reemplazo"], ["0001", "00102", "Filtro", 10, "ABC", "DEF"]]);
     const hojas = inspeccionarCatalogo(workbook);
     const mapeo = sugerirMapeo(hojas[0], true);
-    expect(mapeo).toEqual({ codigoProveedor: 1, nombre: 2, compra: 3 });
-    expect(extraerFilas(hojas, mapeo, true)).toEqual([{ s: 0, r: 2, codigoProveedor: "00102", nombre: "Filtro", compra: 10 }]);
+    expect(mapeo).toEqual({ codigo: 1, codigoProveedor: 2, nombre: 3, compra: 4 });
+    expect(extraerFilas(hojas, mapeo, true)).toEqual([{ s: 0, r: 2, codigo: "0001", codigoProveedor: "00102", nombre: "Filtro", compra: 10 }]);
   });
 
   it("distingue encabezados duplicados, ignora columnas de stock y conserva vacío y cero", () => {

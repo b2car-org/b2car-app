@@ -1,5 +1,7 @@
 import type { PostgrestError, SupabaseClient } from "@supabase/supabase-js";
 import type { StockRow } from "../stocks/stocksService";
+import type { ProductosStats } from "./contracts";
+import type { StockStatus } from "@/lib/stock";
 import { ServiceError, toServiceError } from "@/app/api/serviceError";
 
 export type ProductoRow = {
@@ -29,14 +31,46 @@ export type CreateProductoInput = Omit<ProductoRow, "id" | "tenantId" | "created
 export type ListProductosFilters = {
   search?: string;
   categorias?: string[];
+  tallerId?: string;
+  estado?: StockStatus | "";
+  visibilidad?: "inventario" | "esporadico" | "todos";
   proveedorId?: string;
+  page?: number;
+  pageSize?: number;
 };
+
+export type ListProductosResult = {
+  data: ProductoWithStocksRow[];
+  total: number;
+  stats: ProductosStats;
+  error: PostgrestError | null;
+};
+
+export const EMPTY_PRODUCTOS_STATS: ProductosStats = {
+  total: 0,
+  criticos: 0,
+  bajos: 0,
+  altos: 0,
+  normales: 0,
+};
+
+function normalizeStats(raw: unknown): ProductosStats {
+  if (!raw || typeof raw !== "object") return { ...EMPTY_PRODUCTOS_STATS };
+  const stats = raw as Record<string, unknown>;
+  return {
+    total: Number(stats.total) || 0,
+    criticos: Number(stats.criticos) || 0,
+    bajos: Number(stats.bajos) || 0,
+    altos: Number(stats.altos) || 0,
+    normales: Number(stats.normales) || 0,
+  };
+}
 
 export interface ProductoRepository {
   list(
     supabase: SupabaseClient,
     filters?: ListProductosFilters
-  ): Promise<{ data: ProductoWithStocksRow[]; error: PostgrestError | null }>;
+  ): Promise<ListProductosResult>;
   getById(supabase: SupabaseClient, id: string): Promise<{ data: ProductoRow | null; error: PostgrestError | null }>;
   getStocksByProductoId(supabase: SupabaseClient, productoId: string): Promise<{ data: StockRow[]; error: PostgrestError | null }>;
   create(supabase: SupabaseClient, payload: CreateProductoInput): Promise<{ data: ProductoRow | null; error: PostgrestError | null }>;
@@ -45,41 +79,47 @@ export interface ProductoRepository {
 }
 
 export const supabaseProductoRepository: ProductoRepository = {
-  async list(supabase: SupabaseClient, filters?: ListProductosFilters) {
-    let productIds: string[] | null = null;
+  async list(supabase: SupabaseClient, filters?: ListProductosFilters): Promise<ListProductosResult> {
+    const categorias = filters?.categorias?.filter(Boolean) ?? [];
+    const { data, error } = await supabase.rpc("rpc_listar_productos_paginados", {
+      p_search: filters?.search?.trim() || null,
+      p_categorias: categorias.length > 0 ? categorias : null,
+      p_taller_id: filters?.tallerId?.trim() || null,
+      p_estado: filters?.estado?.trim() || null,
+      p_visibilidad: filters?.visibilidad || "todos",
+      p_proveedor_id: filters?.proveedorId?.trim() || null,
+      p_page: filters?.page ?? 1,
+      p_page_size: filters?.pageSize ?? 50,
+    });
 
-    if (filters?.proveedorId) {
-      const { data: ppRows, error: ppError } = await supabase
-        .from("productos_proveedores")
-        .select("producto_id")
-        .eq("proveedor_id", filters.proveedorId);
-
-      if (ppError) return { data: [], error: ppError };
-
-      productIds = (ppRows ?? []).map((r: { producto_id: string }) => r.producto_id);
-      if (productIds.length === 0) {
-        return { data: [], error: null };
-      }
+    if (error) {
+      return { data: [], total: 0, stats: { ...EMPTY_PRODUCTOS_STATS }, error };
     }
 
-    let query = supabase
-      .from("productos")
-      .select("*, stocks(*)")
-      .order("nombre", { ascending: true });
+    const payload = (data ?? {}) as {
+      items?: unknown;
+      total?: unknown;
+      stats?: unknown;
+    };
 
-    if (productIds !== null) {
-      query = query.in("id", productIds);
-    }
+    const rawItems = Array.isArray(payload.items) ? payload.items : [];
+    const mapped: ProductoWithStocksRow[] = rawItems.map((item) => {
+      const row = item as Record<string, unknown>;
+      const stocks = Array.isArray(row.stocks) ? (row.stocks as StockRow[]) : [];
+      return {
+        ...(row as unknown as ProductoWithStocksRow),
+        stocks,
+        talleresConStock:
+          typeof row.talleresConStock === "number" ? row.talleresConStock : stocks.length,
+      };
+    });
 
-    const { data, error } = await query;
-
-    if (error) return { data: [], error };
-    const mapped: ProductoWithStocksRow[] = (data ?? []).map((row: Record<string, unknown>) => ({
-      ...(row as unknown as ProductoWithStocksRow),
-      stocks: Array.isArray(row.stocks) ? row.stocks : [],
-      talleresConStock: Array.isArray(row.stocks) ? row.stocks.length : 0,
-    }));
-    return { data: mapped, error: null };
+    return {
+      data: mapped,
+      total: Number(payload.total) || 0,
+      stats: normalizeStats(payload.stats),
+      error: null,
+    };
   },
 
   async getById(supabase: SupabaseClient, id: string) {

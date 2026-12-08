@@ -16,14 +16,17 @@ vi.mock("@/app/providers/InventarioProvider", () => ({
   }),
 }));
 
+const mockProductosApi = {
+  productos: [
+    { id: "PROD-001", nombre: "Producto 1", codigo: "P1", categorias: [], precioUnitario: 0, costoUnitario: 0, proveedor: "", talleresConStock: 0 },
+  ],
+  createProducto: mockCreateProducto,
+  isLoading: false,
+};
+
 vi.mock("@/app/providers/ProductosProvider", () => ({
-  useProductos: () => ({
-    productos: [
-      { id: "PROD-001", nombre: "Producto 1", codigo: "P1", categorias: [], precioUnitario: 0, costoUnitario: 0, proveedor: "", talleresConStock: 0 },
-    ],
-    createProducto: mockCreateProducto,
-    isLoading: false,
-  }),
+  useProductos: () => mockProductosApi,
+  useOptionalProductos: () => mockProductosApi,
 }));
 
 const toastSuccess = vi.fn();

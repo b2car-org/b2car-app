@@ -1,9 +1,11 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { buildMultiSheetWorkbook, type ExcelColumnDef } from "@/lib/excel/excelExportBuilder";
 import {
-  CAMPOS_CATALOGO, camposCatalogo, codificarCategorias, leerCategorias, parsearMontoCatalogo,
+  CAMPOS_CATALOGO, camposCatalogo, codificarCategorias, leerCategorias, parsearMontoCatalogo, parsearStockCatalogo,
   type CampoCatalogo, type FilaCatalogo, type LoteCatalogo, type RevisionCatalogo, type ResultadoCatalogo, type CostoCopiable,
+  type StockAltasCatalogo,
 } from "@/lib/excel/catalogoImportacion";
+import { createHash } from "node:crypto";
 import { catalogoRepository } from "./catalogoRepository";
 
 const moneda = "$#,##0.00";
@@ -17,14 +19,27 @@ const columnas = {
   categorias: { header: CAMPOS_CATALOGO.categorias, key: "categorias", width: 32 },
   compra: { header: CAMPOS_CATALOGO.compra, key: "compra", numFmt: moneda },
   venta: { header: CAMPOS_CATALOGO.venta, key: "venta", numFmt: moneda },
+  stock: { header: CAMPOS_CATALOGO.stock, key: "stock" },
 } satisfies Record<CampoCatalogo, ExcelColumnDef>;
+
+// Clave determinista por lote, sucursal y producto: reintentar la confirmación no duplica el stock inicial.
+function claveStock(clave: string, tallerId: string, codigo: string) {
+  const bytes = createHash("sha256").update(`${clave}|${tallerId}|${codigo}`).digest().subarray(0, 16);
+  bytes[6] = (bytes[6] & 0x0f) | 0x50;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  const hex = bytes.toString("hex");
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
 
 function normalizarFila(fila: FilaCatalogo, proveedor: boolean) {
   const normalizada: Record<string, string | number | string[]> = { s: fila.s, r: fila.r };
   for (const campo of camposCatalogo(proveedor)) {
     const dato = fila[campo];
     if (dato === undefined || String(dato).trim() === "") continue;
-    if (campo === "compra" || campo === "venta") {
+    if (campo === "stock") {
+      // El stock no viaja a la importación SQL: se aplica después a los productos nuevos.
+      if (Number.isNaN(parsearStockCatalogo(dato))) normalizada.error = `${CAMPOS_CATALOGO.stock} debe ser un número entero no negativo.`;
+    } else if (campo === "compra" || campo === "venta") {
       const importe = parsearMontoCatalogo(dato);
       if (!Number.isFinite(importe) || importe < 0) {
         normalizada.error = `${CAMPOS_CATALOGO[campo]} debe ser un número no negativo.`;
@@ -58,7 +73,7 @@ export function createCatalogoService(repo = catalogoRepository) {
       const { data, error } = await repo.general(supabase);
       if (error || !data) return { data: null, error };
       return { data: buildMultiSheetWorkbook({ sheets: [{
-        name: "Catálogo general", columns: camposCatalogo(false).map((campo) => columnas[campo]),
+        name: "Catálogo general", columns: camposCatalogo(false).filter((campo) => campo !== "stock").map((campo) => columnas[campo]),
         rows: data.map((fila) => ({
           ...fila, categorias: codificarCategorias(fila.categorias), compra: Number(fila.costo_unitario), venta: Number(fila.precio_unitario),
         })),
@@ -72,6 +87,34 @@ export function createCatalogoService(repo = catalogoRepository) {
         p_moneda: monedaCosto, p_cotizacion: monedaCosto === "USD" ? lote.cotizacion ?? null : null,
         p_clave: confirmacion?.clave ?? null, p_revisiones: confirmacion?.revisiones ?? null,
       });
+    },
+    async configurarStock(
+      supabase: SupabaseClient, lote: LoteCatalogo, clave: string, { altas, tallerIds }: StockAltasCatalogo,
+    ): Promise<{ configurados: number; fallidos: number }> {
+      const codigos = [...new Set(altas.map((codigo) => codigo.trim().toUpperCase()).filter(Boolean))];
+      const cantidades = new Map<string, number>();
+      for (const fila of lote.filas) {
+        const codigo = typeof fila.codigo === "string" || typeof fila.codigo === "number" ? String(fila.codigo).trim().toUpperCase() : "";
+        if (!codigo || cantidades.has(codigo) || fila.stock === undefined) continue;
+        const cantidad = parsearStockCatalogo(fila.stock);
+        if (!Number.isNaN(cantidad)) cantidades.set(codigo, cantidad);
+      }
+      const productos = await repo.productosPorCodigo(supabase, codigos);
+      let configurados = 0;
+      let fallidos = tallerIds.length * (codigos.length - productos.length);
+      const tareas = productos.flatMap((producto) => tallerIds.map((tallerId) => ({
+        tallerId, productoId: producto.id, cantidad: cantidades.get(producto.codigo) ?? 0,
+        clave: claveStock(clave, tallerId, producto.codigo),
+      })));
+      for (let i = 0; i < tareas.length; i += 20) {
+        const resultados = await Promise.all(tareas.slice(i, i + 20).map((tarea) => repo.crearStock(supabase, tarea)));
+        for (const error of resultados) {
+          // 23505: la confirmación se reintentó y el stock inicial ya estaba cargado.
+          if (!error || error.code === "23505") configurados++;
+          else fallidos++;
+        }
+      }
+      return { configurados, fallidos };
     },
     copiar(supabase: SupabaseClient, proveedorId: string, clave: string, items: { id: string; actual: number }[] | null) {
       return repo.copiar<CostoCopiable[] | { actualizados: number }>(supabase, proveedorId, clave, items);

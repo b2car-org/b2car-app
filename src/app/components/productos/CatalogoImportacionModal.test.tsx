@@ -4,6 +4,10 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { writeWorkbookBuffer } from "@/lib/excel/excelExportBuilder";
 import CatalogoImportacionModal from "./CatalogoImportacionModal";
 
+vi.mock("@/app/providers/TenantProvider", () => ({
+  useTenant: () => ({ talleres: [{ id: "t1", nombre: "Taller Centro" }] }),
+}));
+
 const proveedor = { id: "74a99a70-0d68-4e00-a746-ce5c4dbfbfa8", nombre: "Repuestos del Sur" };
 const dataResponse = (data: unknown) => Response.json({ data });
 
@@ -132,7 +136,7 @@ describe("Modal de importación de catálogos", () => {
     const fetchMock = vi.fn().mockReturnValueOnce(new Promise<Response>((resolve) => { responder = resolve; }));
     vi.stubGlobal("fetch", fetchMock);
     render(<CatalogoImportacionModal proveedor={proveedor} onClose={vi.fn()} />);
-    await subirExcel(["PN", "Precio Unit"], ["001", 10]);
+    await subirExcel(["Código", "PN", "Precio Unit"], ["0001", "001", 10]);
     elegirOpcion("Moneda del costo", "USD · Dólares");
     if (falla) {
       responder(Response.json({ error: "DolarApi no disponible" }, { status: 502 }));
@@ -213,7 +217,7 @@ describe("Modal de importación de catálogos", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Filtrar filas" }));
     expect(screen.getAllByRole("option").map((opcion) => opcion.textContent)).toEqual([
-      "Todas las filas", "Actualizaciones", "Productos nuevos", "Vínculos nuevos", "Sin cambios", "Con errores",
+      "Todas las filas", "Actualizaciones", "Productos nuevos", "Se asignan al proveedor", "Sin cambios", "Con errores",
     ]);
     fireEvent.click(screen.getByRole("option", { name: "Todas las filas" }));
     expect(codigosVisibles()).toEqual(codigos.slice(0, 10));
@@ -223,7 +227,7 @@ describe("Modal de importación de catálogos", () => {
 
     filtrar("Productos nuevos");
     expect(codigosVisibles()).toEqual(["0002"]);
-    filtrar("Vínculos nuevos");
+    filtrar("Se asignan al proveedor");
     expect(codigosVisibles()).toEqual(["0002", "0003"]);
     filtrar("Actualizaciones");
     expect(codigosVisibles()).toEqual(["0004"]);
@@ -257,7 +261,7 @@ describe("Modal de importación de catálogos", () => {
       .mockResolvedValueOnce(dataResponse({ actualizados: 1 }));
     vi.stubGlobal("fetch", fetchMock);
     render(<CatalogoImportacionModal proveedor={proveedor} onClose={vi.fn()} />);
-    await subirExcel(["PN", "Precio Unit"], ["001", 15]);
+    await subirExcel(["Código", "PN", "Precio Unit"], ["0001", "001", 15]);
     fireEvent.click(screen.getByRole("button", { name: "Revisar carga" }));
     fireEvent.click(await screen.findByRole("button", { name: "Confirmar carga" }));
     fireEvent.click(await screen.findByRole("button", { name: "Usar estos costos en el catálogo general" }));

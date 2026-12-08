@@ -2,6 +2,18 @@ import type { PostgrestError, SupabaseClient } from "@supabase/supabase-js";
 import type { ProductoRow } from "../productos/productosService";
 import { logger } from "@/lib/logger";
 import { ServiceError, toServiceError } from "@/app/api/serviceError";
+import { calculatePaginationRange, normalizePagination } from "@/lib/pagination";
+
+export const STOCKS_PAGE_SIZE = 50;
+export const STOCKS_MAX_PAGE_SIZE = 200;
+
+export type ListStocksFilters = {
+  tallerId?: string;
+  search?: string;
+  proveedorId?: string;
+  page?: number;
+  pageSize?: number;
+};
 
 export type StockRow = {
   id: string;
@@ -19,41 +31,81 @@ export type StockRow = {
   updated_at: string;
 };
 
+export type StockProductoProveedorRow = {
+  proveedor_id: string;
+  codigo_proveedor?: string | null;
+  costo_referencia?: number | null;
+};
+
 export type StockItemRow = StockRow & {
-  productos: ProductoRow;
+  productos: ProductoRow & {
+    productos_proveedores?: StockProductoProveedorRow[] | null;
+  };
 };
 
 export const stocksService = {
-  async listAll(
-    supabase: SupabaseClient
-  ): Promise<{ data: StockItemRow[]; error: ServiceError | null }> {
-    const { data, error } = await supabase
-      .from("stocks")
-      .select(
-        `*,productos(*)`
-      )
-      .order("updated_at", { ascending: false });
-
-    if (error) return { data: [], error: toServiceError(error) };
-    return { data: (data ?? []) as StockItemRow[], error: null };
-  },
-
-  async listForTaller(
+  async list(
     supabase: SupabaseClient,
-    tallerId: string 
-  ): Promise<{ data: StockItemRow[]; error: ServiceError | null }> {
-    const query = supabase
-      .from("stocks")
-      .select(
-        `*,productos(*)`
-      )
-      .eq("taller_id", tallerId)
-      .order("updated_at", { ascending: false });
+    filters?: ListStocksFilters
+  ): Promise<{
+    data: StockItemRow[];
+    total: number;
+    page: number;
+    pageSize: number;
+    error: ServiceError | null;
+  }> {
+    const { page, pageSize } = normalizePagination(
+      { page: filters?.page, pageSize: filters?.pageSize },
+      { defaultPageSize: STOCKS_PAGE_SIZE, maxPageSize: STOCKS_MAX_PAGE_SIZE }
+    );
+    const { from, to } = calculatePaginationRange(page, pageSize);
+    const tallerId = filters?.tallerId?.trim() || "";
+    const search = filters?.search?.trim() || "";
+    const proveedorId = filters?.proveedorId?.trim() || "";
 
-    const { data, error } = await query;
-    logger.debug("error" , error);
-    if (error) return { data: [], error: toServiceError(error) };
-    return { data: (data ?? []) as unknown as StockItemRow[], error: null };
+    const selectClause = proveedorId
+      ? "*,productos!inner(*,productos_proveedores!inner(proveedor_id,codigo_proveedor,costo_referencia))"
+      : search
+        ? "*,productos!inner(*)"
+        : "*,productos(*)";
+
+    let query = supabase
+      .from("stocks")
+      .select(selectClause, { count: "exact" });
+
+    if (tallerId) {
+      query = query.eq("taller_id", tallerId);
+    }
+
+    if (proveedorId) {
+      query = query.eq("productos.productos_proveedores.proveedor_id", proveedorId);
+    }
+
+    if (search) {
+      const literal = search.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      const pattern = `"${literal.replace(/["\\]/g, "\\$&")}"`;
+      query = query.or(`nombre.imatch.${pattern},codigo.imatch.${pattern}`, {
+        referencedTable: "productos",
+      });
+    }
+
+    const { data, count, error } = await query
+      .order("updated_at", { ascending: false })
+      .order("id", { ascending: false })
+      .range(from, to);
+
+    if (error) {
+      logger.debug("stocksService.list error:", error);
+      return { data: [], total: 0, page, pageSize, error: toServiceError(error) };
+    }
+
+    return {
+      data: (data ?? []) as unknown as StockItemRow[],
+      total: count ?? 0,
+      page,
+      pageSize,
+      error: null,
+    };
   },
 
   async getById(

@@ -1,4 +1,5 @@
 import type { PostgrestError, SupabaseClient } from "@supabase/supabase-js";
+import { fetchAllByCursor } from "@/lib/pagination";
 
 export interface TallerExportEntity {
   id: string;
@@ -50,25 +51,38 @@ export const productosExportRepository: ProductosExportRepository = {
   },
 
   async listStocksConProductos(supabase: SupabaseClient) {
-    const { data, error } = await supabase
-      .from("stocks")
-      .select(`
-        taller_id,
-        cantidad,
-        cantidad_reservada,
-        cantidad_disponible,
-        cantidad_pendiente,
-        productos!inner (
-          codigo,
-          nombre,
-          costo_unitario,
-          precio_unitario
-        )
-      `);
+    return fetchAllByCursor<RawStockExportEntity & { id: string }, PostgrestError>(async (lastId, limit) => {
+      let query = supabase
+        .from("stocks")
+        .select(`
+          id,
+          taller_id,
+          cantidad,
+          cantidad_reservada,
+          cantidad_disponible,
+          cantidad_pendiente,
+          productos!inner (
+            codigo,
+            nombre,
+            costo_unitario,
+            precio_unitario
+          )
+        `)
+        .order("id", { ascending: true })
+        .limit(limit);
 
-    return {
-      data: (data ?? []) as unknown as RawStockExportEntity[],
-      error,
-    };
+      if (lastId) {
+        query = query.gt("id", lastId);
+      }
+
+      const { data, error } = await query;
+      if (error) {
+        return { data: null, error };
+      }
+      return {
+        data: (data ?? []) as unknown as Array<RawStockExportEntity & { id: string }>,
+        error: null,
+      };
+    });
   },
 };

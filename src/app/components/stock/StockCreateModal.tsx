@@ -35,6 +35,8 @@ export default function StockCreateModal({
     productDraft: {
       nombre: "",
       codigo: "",
+      marca: "",
+      modelo: "",
       precioCompra: 0,
       precioVenta: 0,
       categorias: [],
@@ -52,6 +54,8 @@ export default function StockCreateModal({
       productDraft: {
         nombre: "",
         codigo: "",
+        marca: "",
+        modelo: "",
         precioCompra: 0,
         precioVenta: 0,
         categorias: [],
@@ -93,6 +97,8 @@ export default function StockCreateModal({
         const { producto, error } = await createProducto({
           nombre: valuesStock.productDraft.nombre.trim(),
           codigo: valuesStock.productDraft.codigo.trim(),
+          marca: valuesStock.productDraft.marca,
+          modelo: valuesStock.productDraft.modelo,
           categorias: valuesStock.productDraft.categorias,
           precioUnitario: valuesStock.productDraft.precioVenta,
           costoUnitario: valuesStock.productDraft.precioCompra,

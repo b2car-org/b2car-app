@@ -34,6 +34,22 @@ describe("servicio de catálogo editable", () => {
     expect(repo.crearStock).toHaveBeenCalledWith(supabase, expect.objectContaining({ tallerId: "t1", productoId: "p9", cantidad: 7 }));
   });
 
+  it("envía p_taller_ubicacion y ubicacion normalizada en la llamada de importación", async () => {
+    const repo = fixture();
+    const tallerId = "a62fe43e-bcff-473d-93eb-0b6efe3aa103";
+    await createCatalogoService(repo).importar(supabase, {
+      proveedorId: null,
+      hojas: ["H"],
+      moneda: "ARS",
+      tallerUbicacionId: tallerId,
+      filas: [{ s: 0, r: 2, codigo: "0001", ubicacion: "  Estante A-1  " }],
+    });
+    expect(repo.importar).toHaveBeenCalledWith(supabase, expect.objectContaining({
+      p_taller_ubicacion: tallerId,
+      p_filas: [{ s: 0, r: 2, codigo: "0001", ubicacion: "Estante A-1" }],
+    }));
+  });
+
   it("incluye productos generales sin stock y reimporta el catálogo con ceros y categorías", async () => {
     const repo = fixture();
     const service = createCatalogoService(repo);

@@ -1,0 +1,319 @@
+-- Agrega soporte opcional de ubicación física por sucursal (taller) dentro de rpc_importar_catalogo_productos,
+-- evitando queries adicionales desde el backend.
+
+DROP FUNCTION IF EXISTS public.rpc_importar_catalogo_productos(uuid, jsonb, text, numeric, uuid, jsonb);
+DROP FUNCTION IF EXISTS catalogo_privado.importar(uuid, jsonb, text, numeric, uuid, jsonb);
+DROP FUNCTION IF EXISTS catalogo_privado.planificar(uuid, uuid, jsonb, text, numeric, boolean, boolean);
+
+CREATE FUNCTION catalogo_privado.planificar(
+  p_tenant uuid, p_proveedor uuid, p_filas jsonb, p_moneda text, p_cotizacion numeric,
+  p_edita_productos boolean, p_edita_proveedores boolean,
+  p_taller_ubicacion uuid DEFAULT NULL
+)
+RETURNS TABLE (producto_id uuid, vinculo_id uuid, costo_general numeric, parche jsonb, vista jsonb)
+LANGUAGE sql STABLE SET search_path = '' AS $$
+  WITH entrada AS MATERIALIZED (
+    SELECT (ordinalidad - 1)::int AS indice, fila,
+      nullif(upper(btrim(fila->>'codigo')), '') AS codigo,
+      CASE WHEN p_proveedor IS NOT NULL THEN nullif(btrim(fila->>'codigoProveedor'), '') END AS referencia,
+      CASE WHEN jsonb_typeof(fila->'compra') = 'number' THEN
+        CASE WHEN p_moneda = 'USD' THEN round((fila->>'compra')::numeric * p_cotizacion, 2)
+          WHEN p_proveedor IS NOT NULL THEN round((fila->>'compra')::numeric, 2)
+          ELSE (fila->>'compra')::numeric END
+      END AS compra,
+      CASE WHEN jsonb_typeof(fila->'venta') = 'number' THEN (fila->>'venta')::numeric END AS venta
+    FROM jsonb_array_elements(p_filas) WITH ORDINALITY AS datos(fila, ordinalidad)
+  ), referencias AS (
+    SELECT btrim(v.codigo_proveedor) AS referencia, array_agg(v.producto_id ORDER BY v.producto_id) AS ids
+    FROM public.productos_proveedores v
+    WHERE v.tenant_id = p_tenant AND v.proveedor_id = p_proveedor
+      AND btrim(v.codigo_proveedor) IN (SELECT referencia FROM entrada)
+    GROUP BY btrim(v.codigo_proveedor)
+  ), identificadas AS (
+    SELECT e.*, coalesce(e.codigo, externo.codigo) AS codigo_final,
+      coalesce(interno.id, externo.id) AS id,
+      CASE
+        WHEN e.fila ? 'error' THEN e.fila->>'error'
+        WHEN e.codigo IS NULL AND p_proveedor IS NULL THEN 'Falta el código interno.'
+        WHEN e.codigo IS NULL AND externo.id IS NULL THEN 'Ingresá el código interno. La referencia no identifica un vínculo único de este proveedor.'
+        WHEN e.codigo IS NOT NULL AND refs.ids IS NOT NULL AND (interno.id IS NULL OR EXISTS (
+          SELECT FROM unnest(refs.ids) AS ref(id) WHERE ref.id <> interno.id
+        )) THEN 'El código del proveedor ya está vinculado a otro producto.'
+        WHEN e.fila ? 'compra' AND (e.compra IS NULL OR (e.fila->>'compra')::numeric < 0
+          OR (p_proveedor IS NOT NULL AND e.compra >= 1000000000000)) THEN 'Precio Compra debe ser un importe no negativo dentro del rango admitido.'
+        WHEN e.fila ? 'venta' AND (e.venta IS NULL OR e.venta < 0) THEN 'Precio Venta debe ser un importe no negativo.'
+        WHEN e.fila ? 'categorias' AND jsonb_typeof(e.fila->'categorias') <> 'array' THEN 'Las categorías deben ser una lista.'
+      END AS error
+    FROM entrada e
+    LEFT JOIN referencias refs ON refs.referencia = e.referencia
+    LEFT JOIN public.productos interno ON interno.tenant_id = p_tenant AND interno.codigo = e.codigo
+    LEFT JOIN public.productos externo ON externo.tenant_id = p_tenant AND externo.id = refs.ids[1]
+      AND e.codigo IS NULL AND cardinality(refs.ids) = 1
+  ), validas AS MATERIALIZED (
+    SELECT i.*, jsonb_strip_nulls(jsonb_build_object(
+      'nombre', CASE WHEN p_proveedor IS NULL OR i.id IS NULL THEN nullif(btrim(i.fila->>'nombre'), '') END,
+      'marca', CASE WHEN p_proveedor IS NULL THEN nullif(btrim(i.fila->>'marca'), '') END,
+      'modelo', CASE WHEN p_proveedor IS NULL THEN nullif(btrim(i.fila->>'modelo'), '') END,
+      'descripcion', CASE WHEN p_proveedor IS NULL THEN nullif(btrim(i.fila->>'descripcion'), '') END,
+      'categorias', CASE WHEN p_proveedor IS NULL THEN i.fila->'categorias' END,
+      'codigoProveedor', i.referencia, 'compra', i.compra, 'venta', i.venta,
+      'ubicacion', CASE WHEN p_taller_ubicacion IS NOT NULL THEN nullif(btrim(i.fila->>'ubicacion'), '') END
+    )) AS datos
+    FROM identificadas i WHERE i.error IS NULL
+  ), celdas AS (
+    SELECT v.codigo_final, celda.key, min(celda.value::text)::jsonb AS valor,
+      count(DISTINCT celda.value) > 1 AS conflicto
+    FROM validas v CROSS JOIN LATERAL jsonb_each(v.datos) AS celda
+    GROUP BY v.codigo_final, celda.key
+  ), agrupadas AS (
+    SELECT v.codigo_final AS codigo, v.id, array_agg(v.indice ORDER BY v.indice) AS indices
+    FROM validas v GROUP BY v.codigo_final, v.id
+  ), candidatas AS (
+    SELECT a.*, coalesce(datos.campos, '{}'::jsonb) AS propuesto, datos.conflicto,
+      v.id AS link_id, coalesce(p.precio_unitario, 0) AS venta_actual, coalesce(p.costo_unitario, 0) AS costo_general,
+      jsonb_build_object(
+        'nombre', p.nombre, 'marca', p.marca, 'modelo', p.modelo, 'descripcion', p.descripcion,
+        'categorias', coalesce(p.categorias, '{}'::text[]), 'codigoProveedor', v.codigo_proveedor,
+        'compra', CASE WHEN p_proveedor IS NULL THEN coalesce(p.costo_unitario, 0) ELSE coalesce(v.costo_referencia, 0) END,
+        'venta', coalesce(p.precio_unitario, 0),
+        'ubicacion', s.ubicacion
+      ) AS actual
+    FROM agrupadas a
+    LEFT JOIN (
+      SELECT codigo_final, jsonb_object_agg(key, valor) AS campos,
+        string_agg(key, ', ' ORDER BY key) FILTER (WHERE conflicto) AS conflicto
+      FROM celdas GROUP BY codigo_final
+    ) datos ON datos.codigo_final = a.codigo
+    LEFT JOIN public.productos p ON p.tenant_id = p_tenant AND p.id = a.id
+    LEFT JOIN public.stocks s ON p_taller_ubicacion IS NOT NULL AND a.id IS NOT NULL
+      AND s.tenant_id = p_tenant AND s.taller_id = p_taller_ubicacion AND s.producto_id = a.id
+    LEFT JOIN LATERAL (
+      SELECT id, codigo_proveedor, costo_referencia FROM public.productos_proveedores
+      WHERE p_proveedor IS NOT NULL AND a.id IS NOT NULL
+        AND tenant_id = p_tenant AND producto_id = a.id AND proveedor_id = p_proveedor
+      LIMIT 1
+    ) v ON true
+  ), cambios AS (
+    SELECT c.*, coalesce(d.parche, '{}'::jsonb) AS cambios,
+      coalesce(d.anteriores, '{}'::jsonb) AS anteriores,
+      coalesce(d.campos, '[]'::jsonb) AS campos,
+      c.id IS NULL AS alta, p_proveedor IS NOT NULL AND c.link_id IS NULL AS vinculo,
+      CASE
+        WHEN c.conflicto IS NOT NULL THEN 'Hay valores distintos para el mismo código en las filas indicadas.'
+        WHEN c.id IS NULL AND NOT (c.propuesto ? 'nombre') THEN 'Ingresá un nombre para dar de alta el producto.'
+        WHEN c.propuesto ? 'categorias' AND EXISTS (
+          SELECT FROM jsonb_array_elements_text(c.propuesto->'categorias') AS categoria(nombre)
+          WHERE NOT (c.actual->'categorias' ? categoria.nombre) AND categoria.nombre NOT IN (
+            'Aceites y Lubricantes', 'Filtros', 'Frenos', 'Suspensión', 'Motor', 'Eléctrico',
+            'Carrocería', 'Neumáticos', 'Herramientas', 'Accesorios'
+          )
+        ) THEN 'Hay categorías desconocidas. Usá los nombres del catálogo separados por punto y coma.'
+        WHEN NOT p_edita_productos AND (c.id IS NULL OR (CASE WHEN p_proveedor IS NULL
+          THEN d.parche IS NOT NULL ELSE d.parche ?| ARRAY['venta', 'ubicacion'] END)) THEN 'Se requiere permiso para editar productos.'
+        WHEN p_proveedor IS NOT NULL AND NOT p_edita_proveedores AND (
+          c.link_id IS NULL OR d.parche ?| ARRAY['compra', 'codigoProveedor']
+        ) THEN 'Se requiere permiso para editar proveedores.'
+      END AS error
+    FROM candidatas c CROSS JOIN LATERAL (
+      SELECT jsonb_object_agg(key, value) FILTER (WHERE value IS DISTINCT FROM c.actual->key) AS parche,
+        jsonb_object_agg(key, c.actual->key) AS anteriores,
+        jsonb_agg(key ORDER BY key) FILTER (WHERE value IS DISTINCT FROM c.actual->key) AS campos
+      FROM jsonb_each(c.propuesto)
+    ) d
+  ), revisadas AS (
+    SELECT c.*, (propuesto ? 'codigoProveedor') AND count(*) OVER (PARTITION BY propuesto->>'codigoProveedor') > 1 AS referencia_repetida
+    FROM cambios c
+  )
+  SELECT c.id, c.link_id, c.costo_general, c.cambios,
+    jsonb_build_object('indices', c.indices, 'codigo', c.codigo) || CASE
+      WHEN c.error IS NOT NULL OR c.referencia_repetida THEN
+        jsonb_build_object('error', coalesce(c.error, 'El código del proveedor se asignó a distintos productos dentro del lote.'))
+      ELSE jsonb_strip_nulls(jsonb_build_object(
+        'alta', CASE WHEN c.alta THEN true END, 'vinculo', CASE WHEN c.vinculo THEN true END,
+        'campos', CASE WHEN c.campos <> '[]'::jsonb THEN c.campos END,
+        'compra', CASE WHEN c.cambios ? 'compra' OR (c.vinculo AND c.propuesto ? 'compra')
+          THEN jsonb_build_array(c.actual->'compra', c.propuesto->'compra') END,
+        'venta', CASE WHEN c.cambios ? 'venta' THEN jsonb_build_array(c.venta_actual, c.propuesto->'venta') END,
+        'revision', encode(sha256(convert_to(jsonb_build_array(
+          p_tenant, p_proveedor, p_taller_ubicacion, c.codigo, c.id, c.link_id, c.indices, c.propuesto, c.anteriores
+        )::text, 'UTF8')), 'hex')
+      )) END
+  FROM revisadas c
+  UNION ALL
+  SELECT NULL::uuid, NULL::uuid, NULL::numeric, '{}'::jsonb, jsonb_build_object('indices', ARRAY[i.indice], 'error', i.error)
+  FROM identificadas i WHERE i.error IS NOT NULL;
+$$;
+
+CREATE FUNCTION catalogo_privado.importar(
+  p_proveedor uuid, p_filas jsonb, p_moneda text, p_cotizacion numeric,
+  p_clave uuid, p_revisiones jsonb,
+  p_taller_ubicacion uuid DEFAULT NULL
+)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
+DECLARE
+  v_tenant uuid := public.current_tenant_id();
+  v_productos boolean := public._b2c179_tiene_permiso('productos:edit');
+  v_proveedores boolean := public._b2c179_tiene_permiso('proveedores:edit');
+  v_huella bytea;
+  v_previa jsonb;
+  v_plan jsonb;
+  v_confirmacion catalogo_privado.confirmaciones%ROWTYPE;
+  v_fila jsonb;
+  v_resultado jsonb;
+BEGIN
+  IF auth.uid() IS NULL OR v_tenant IS NULL OR NOT public._b2c179_tiene_permiso(
+    CASE WHEN p_proveedor IS NULL THEN 'productos:view' ELSE 'proveedores:view' END
+  ) THEN
+    RAISE EXCEPTION 'No tenés permiso para acceder al catálogo' USING ERRCODE = '42501';
+  END IF;
+  PERFORM catalogo_privado.validar_lote(p_filas, p_moneda, p_cotizacion);
+
+  IF p_taller_ubicacion IS NOT NULL AND NOT EXISTS (
+    SELECT 1 FROM public.talleres WHERE id = p_taller_ubicacion AND tenant_id = v_tenant
+  ) THEN
+    RAISE EXCEPTION 'Sucursal inexistente' USING ERRCODE = '22023';
+  END IF;
+
+  IF p_clave IS NULL AND p_proveedor IS NOT NULL AND NOT EXISTS (
+    SELECT FROM public.proveedores WHERE id = p_proveedor AND tenant_id = v_tenant
+  ) THEN
+    RAISE EXCEPTION 'Proveedor inexistente' USING ERRCODE = 'P0002';
+  END IF;
+
+  IF p_clave IS NOT NULL THEN
+    IF jsonb_typeof(p_revisiones) IS DISTINCT FROM 'object' OR octet_length(p_revisiones::text) > 1000000 THEN
+      RAISE EXCEPTION 'Faltan los datos revisados del lote' USING ERRCODE = '22023';
+    END IF;
+    v_huella := sha256(convert_to(jsonb_build_array(p_proveedor, p_filas, p_moneda, p_cotizacion, p_revisiones, p_taller_ubicacion)::text, 'UTF8'));
+    INSERT INTO catalogo_privado.confirmaciones (tenant_id, clave, proveedor_id, huella)
+    VALUES (v_tenant, p_clave, p_proveedor, v_huella)
+    ON CONFLICT (tenant_id, clave) DO NOTHING;
+
+    SELECT * INTO v_confirmacion FROM catalogo_privado.confirmaciones
+    WHERE tenant_id = v_tenant AND clave = p_clave FOR UPDATE;
+
+    IF v_confirmacion.huella <> v_huella THEN
+      RAISE EXCEPTION 'La clave de confirmación ya se usó para otro lote' USING ERRCODE = '23505';
+    END IF;
+    IF v_confirmacion.resultado IS NOT NULL THEN
+      IF (v_confirmacion.requiere_productos AND NOT v_productos) OR (v_confirmacion.requiere_proveedores AND NOT v_proveedores) THEN
+        RAISE EXCEPTION 'Ya no tenés permiso para confirmar este lote' USING ERRCODE = '42501';
+      END IF;
+      RETURN CASE WHEN v_productos THEN v_confirmacion.resultado
+        ELSE jsonb_set(v_confirmacion.resultado, '{costos}', '[]'::jsonb) END;
+    END IF;
+
+    IF p_proveedor IS NOT NULL THEN
+      PERFORM 1 FROM public.proveedores WHERE tenant_id = v_tenant AND id = p_proveedor FOR UPDATE;
+      IF NOT FOUND THEN RAISE EXCEPTION 'Proveedor inexistente' USING ERRCODE = 'P0002'; END IF;
+      PERFORM 1 FROM public.productos_proveedores WHERE tenant_id = v_tenant AND proveedor_id = p_proveedor ORDER BY id FOR UPDATE;
+    END IF;
+
+    PERFORM 1 FROM public.productos p WHERE p.tenant_id = v_tenant AND (
+      p.codigo IN (SELECT upper(btrim(fila->>'codigo')) FROM jsonb_array_elements(p_filas) AS filas(fila)) OR
+      p.id IN (SELECT v.producto_id FROM public.productos_proveedores v
+        WHERE v.tenant_id = v_tenant AND v.proveedor_id = p_proveedor
+          AND btrim(v.codigo_proveedor) IN (SELECT btrim(fila->>'codigoProveedor') FROM jsonb_array_elements(p_filas) AS filas(fila)))
+    ) ORDER BY p.id FOR UPDATE;
+  END IF;
+
+  SELECT jsonb_agg(plan.vista ORDER BY (plan.vista->'indices'->>0)::int),
+    CASE WHEN p_clave IS NOT NULL THEN jsonb_agg(jsonb_build_object(
+      'id', coalesce(plan.producto_id, gen_random_uuid()), 'link_id', plan.vinculo_id,
+      'codigo', plan.vista->>'codigo', 'parche', plan.parche, 'costo_general', plan.costo_general,
+      'alta', plan.producto_id IS NULL, 'vinculo', plan.vista ? 'vinculo',
+      'venta_cero', p_proveedor IS NOT NULL AND plan.vista ? 'alta' AND coalesce((plan.parche->>'venta')::numeric, 0) = 0,
+      'cambio_costo', plan.vista ? 'compra' AND p_proveedor IS NOT NULL
+    )) FILTER (WHERE NOT (plan.vista ? 'error')) END
+  INTO v_previa, v_plan
+  FROM catalogo_privado.planificar(v_tenant, p_proveedor, p_filas, p_moneda, p_cotizacion, v_productos, v_proveedores, p_taller_ubicacion) plan;
+
+  IF p_clave IS NULL THEN
+    RETURN jsonb_build_object('filas', v_previa, 'puedeCopiar', v_productos AND p_proveedor IS NOT NULL);
+  END IF;
+
+  SELECT fila INTO v_fila FROM jsonb_array_elements(v_previa) AS filas(fila)
+  WHERE (p_revisiones->>(fila->'indices'->>0)) IS DISTINCT FROM (fila->>'revision') LIMIT 1;
+  IF FOUND THEN
+    RAISE EXCEPTION 'El lote requiere una nueva revisión. %', coalesce(v_fila->>'error', 'Cambió un dato revisado.')
+      USING ERRCODE = '40001', DETAIL = v_fila->'indices'->>0;
+  END IF;
+
+  UPDATE public.productos p SET
+    nombre = coalesce(plan.parche->>'nombre', p.nombre), marca = coalesce(plan.parche->>'marca', p.marca),
+    modelo = coalesce(plan.parche->>'modelo', p.modelo), descripcion = coalesce(plan.parche->>'descripcion', p.descripcion),
+    categorias = CASE WHEN plan.parche ? 'categorias' THEN ARRAY(SELECT jsonb_array_elements_text(plan.parche->'categorias')) ELSE p.categorias END,
+    costo_unitario = CASE WHEN p_proveedor IS NULL THEN coalesce((plan.parche->>'compra')::numeric, p.costo_unitario) ELSE p.costo_unitario END,
+    precio_unitario = coalesce((plan.parche->>'venta')::numeric, p.precio_unitario)
+  FROM jsonb_to_recordset(v_plan) AS plan(id uuid, parche jsonb, alta boolean)
+  WHERE p.tenant_id = v_tenant AND p.id = plan.id AND NOT plan.alta AND (
+    (p_proveedor IS NULL AND (plan.parche - 'ubicacion') <> '{}'::jsonb) OR plan.parche ? 'venta'
+  );
+
+  INSERT INTO public.productos (id, tenant_id, codigo, nombre, marca, modelo, descripcion, categorias, costo_unitario, precio_unitario)
+  SELECT id, v_tenant, codigo, parche->>'nombre', parche->>'marca', parche->>'modelo', parche->>'descripcion',
+    ARRAY(SELECT jsonb_array_elements_text(parche->'categorias')),
+    CASE WHEN p_proveedor IS NULL THEN coalesce((parche->>'compra')::numeric, 0) ELSE 0 END,
+    coalesce((parche->>'venta')::numeric, 0)
+  FROM jsonb_to_recordset(v_plan) AS plan(id uuid, codigo text, parche jsonb, alta boolean) WHERE alta;
+
+  IF p_taller_ubicacion IS NOT NULL THEN
+    INSERT INTO public.stocks (tenant_id, taller_id, producto_id, cantidad, stock_minimo, stock_maximo, ubicacion)
+    SELECT v_tenant, p_taller_ubicacion, plan.id, 0, 0, 0, plan.parche->>'ubicacion'
+    FROM jsonb_to_recordset(v_plan) AS plan(id uuid, parche jsonb)
+    WHERE plan.parche ? 'ubicacion'
+    ON CONFLICT (taller_id, producto_id) DO UPDATE
+      SET ubicacion = EXCLUDED.ubicacion;
+  END IF;
+
+  IF p_proveedor IS NOT NULL THEN
+    UPDATE public.productos_proveedores v SET
+      codigo_proveedor = coalesce(plan.parche->>'codigoProveedor', v.codigo_proveedor),
+      costo_referencia = coalesce((plan.parche->>'compra')::numeric, v.costo_referencia)
+    FROM jsonb_to_recordset(v_plan) AS plan(link_id uuid, parche jsonb)
+    WHERE v.tenant_id = v_tenant AND v.proveedor_id = p_proveedor AND v.id = plan.link_id
+      AND plan.link_id IS NOT NULL AND plan.parche ?| ARRAY['compra', 'codigoProveedor'];
+
+    INSERT INTO public.productos_proveedores (tenant_id, proveedor_id, producto_id, codigo_proveedor, costo_referencia)
+    SELECT v_tenant, p_proveedor, id, parche->>'codigoProveedor', coalesce((parche->>'compra')::numeric, 0)
+    FROM jsonb_to_recordset(v_plan) AS plan(id uuid, parche jsonb, vinculo boolean) WHERE vinculo;
+  END IF;
+
+  SELECT jsonb_build_object(
+    'altas', count(*) FILTER (WHERE alta),
+    'cambios', count(*) FILTER (WHERE NOT alta AND NOT vinculo AND parche <> '{}'::jsonb),
+    'vinculos', count(*) FILTER (WHERE vinculo),
+    'sinCambios', count(*) FILTER (WHERE NOT alta AND NOT vinculo AND parche = '{}'::jsonb),
+    'ventaCero', coalesce(jsonb_agg(plan.codigo ORDER BY plan.codigo) FILTER (WHERE venta_cero), '[]'::jsonb),
+    'costos', coalesce(jsonb_agg(jsonb_build_object('id', plan.id, 'codigo', plan.codigo, 'actual', plan.costo_general,
+      'nuevo', coalesce((parche->>'compra')::numeric, 0)) ORDER BY plan.codigo) FILTER (WHERE cambio_costo), '[]'::jsonb)
+  ) || CASE WHEN p_taller_ubicacion IS NOT NULL AND count(*) FILTER (WHERE parche ? 'ubicacion') > 0
+    THEN jsonb_build_object('ubicacion', jsonb_build_object('actualizados', count(*) FILTER (WHERE parche ? 'ubicacion'), 'fallidos', 0))
+    ELSE '{}'::jsonb END,
+    coalesce(bool_or(alta OR parche ? 'venta' OR parche ? 'ubicacion' OR (p_proveedor IS NULL AND parche <> '{}'::jsonb)), false),
+    coalesce(bool_or(p_proveedor IS NOT NULL AND (vinculo OR parche ?| ARRAY['compra', 'codigoProveedor'])), false)
+  INTO v_resultado, v_confirmacion.requiere_productos, v_confirmacion.requiere_proveedores
+  FROM jsonb_to_recordset(v_plan) AS plan(id uuid, codigo text, parche jsonb, costo_general numeric,
+    alta boolean, vinculo boolean, venta_cero boolean, cambio_costo boolean);
+
+  UPDATE catalogo_privado.confirmaciones SET resultado = v_resultado,
+    requiere_productos = v_confirmacion.requiere_productos, requiere_proveedores = v_confirmacion.requiere_proveedores
+  WHERE tenant_id = v_tenant AND clave = p_clave;
+
+  RETURN CASE WHEN v_productos THEN v_resultado ELSE jsonb_set(v_resultado, '{costos}', '[]'::jsonb) END;
+END;
+$$;
+
+CREATE FUNCTION public.rpc_importar_catalogo_productos(
+  p_proveedor uuid, p_filas jsonb, p_moneda text, p_cotizacion numeric, p_clave uuid, p_revisiones jsonb,
+  p_taller_ubicacion uuid DEFAULT NULL
+)
+RETURNS jsonb LANGUAGE sql SECURITY INVOKER SET search_path = '' AS $$
+  SELECT catalogo_privado.importar(p_proveedor, p_filas, p_moneda, p_cotizacion, p_clave, p_revisiones, p_taller_ubicacion);
+$$;
+
+REVOKE ALL ON FUNCTION catalogo_privado.planificar(uuid, uuid, jsonb, text, numeric, boolean, boolean, uuid),
+  catalogo_privado.importar(uuid, jsonb, text, numeric, uuid, jsonb, uuid),
+  public.rpc_importar_catalogo_productos(uuid, jsonb, text, numeric, uuid, jsonb, uuid) FROM PUBLIC, anon, service_role;
+GRANT EXECUTE ON FUNCTION catalogo_privado.importar(uuid, jsonb, text, numeric, uuid, jsonb, uuid),
+  public.rpc_importar_catalogo_productos(uuid, jsonb, text, numeric, uuid, jsonb, uuid) TO authenticated;

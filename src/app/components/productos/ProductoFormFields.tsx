@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useMemo } from "react";
+import React, { useEffect, useId, useMemo } from "react";
 import { BREAKPOINTS, COLOR, REQUIRED_ICON_COLOR } from "@/theme/theme";
 import { css } from "@emotion/react";
 import DropdownMultiSelect from "@/app/components/ui/DropdownMultiSelect";
@@ -9,6 +9,8 @@ import NumberInput from "@/app/components/ui/NumberInput";
 export type ProductoFormFieldsValues = {
   nombre: string;
   codigo: string;
+  marca: string;
+  modelo: string;
   precioCompra: number;
   precioVenta: number;
   categorias: string[];
@@ -38,6 +40,7 @@ export default function ProductoFormFields({
   categoriasDisponibles,
   onValidityChange,
 }: Props) {
+  const id = useId();
   const isValid = useMemo(() => validateProductoForm(values), [values]);
   useEffect(() => {
     if (onValidityChange) {
@@ -111,6 +114,31 @@ export default function ProductoFormFields({
             value={values.categorias}
             onChange={(next) => onChange({ categorias: next })}
             placeholder="Seleccionar categorías..."
+          />
+        </div>
+      </div>
+
+      <div css={styles.rowPrices}>
+        <div css={styles.priceField}>
+          <label htmlFor={`${id}-marca`} style={styles.label}>
+            Marca
+          </label>
+          <input
+            id={`${id}-marca`}
+            style={styles.input}
+            value={values.marca}
+            onChange={(e) => onChange({ marca: e.target.value })}
+          />
+        </div>
+        <div css={styles.priceField}>
+          <label htmlFor={`${id}-modelo`} style={styles.label}>
+            Modelo
+          </label>
+          <input
+            id={`${id}-modelo`}
+            style={styles.input}
+            value={values.modelo}
+            onChange={(e) => onChange({ modelo: e.target.value })}
           />
         </div>
       </div>

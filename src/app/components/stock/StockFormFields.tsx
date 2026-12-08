@@ -16,6 +16,8 @@ export const CREATE_PRODUCTO_VALUE = "__create_producto__";
 const EMPTY_PRODUCT_DRAFT: ProductoFormFieldsValues = {
     nombre: "",
     codigo: "",
+    marca: "",
+    modelo: "",
     precioCompra: 0,
     precioVenta: 0,
     categorias: [],

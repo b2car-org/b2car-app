@@ -94,6 +94,7 @@ export default function CatalogoImportacionModal({ proveedor, onClose }: {
   const { talleres } = useTenant();
   const opcionesTalleres = useMemo(() => talleres.map((taller) => ({ value: taller.id, label: taller.nombre })), [talleres]);
   const [tallerStock, setTallerStock] = useState("");
+  const [tallerUbicacion, setTallerUbicacion] = useState("");
   const [tallerIdsAltas, setTallerIdsAltas] = useState<string[]>([]);
   const id = useId();
   const archivoInput = useRef<HTMLInputElement>(null);
@@ -118,7 +119,9 @@ export default function CatalogoImportacionModal({ proveedor, onClose }: {
   const hojaActual = hojas[hoja];
   const variasSucursales = talleres.length > 1;
   const tallerStockActivo = opcionesTalleres.some((opcion) => opcion.value === tallerStock) ? tallerStock : opcionesTalleres[0]?.value ?? "";
+  const tallerUbicacionActivo = opcionesTalleres.some((opcion) => opcion.value === tallerUbicacion) ? tallerUbicacion : opcionesTalleres[0]?.value ?? "";
   const stockMapeado = mapeo.stock !== undefined;
+  const ubicacionMapeada = mapeo.ubicacion !== undefined;
   const altasRevisadas = useMemo(
     () => (vista?.revision.filas ?? []).filter((fila) => fila.alta && !fila.error && fila.codigo).map((fila) => fila.codigo as string),
     [vista],
@@ -184,6 +187,7 @@ export default function CatalogoImportacionModal({ proveedor, onClose }: {
         moneda: compra.usandoUsd ? "USD" : "ARS",
         cotizacion: cotizacionImportada(compra, CAMPOS_CATALOGO.compra),
         cotizacionVenta: cotizacionImportada(venta, CAMPOS_CATALOGO.venta),
+        ...(ubicacionMapeada && tallerUbicacionActivo ? { tallerUbicacionId: tallerUbicacionActivo } : {}),
       };
       const revision = await catalogoProductosClient.enviar<RevisionCatalogo>({ ...lote, accion: "revisar" });
       setVista({ lote, revision, clave: generateUuidV4() });
@@ -363,6 +367,11 @@ const cerrar = () => { if (!ocupado) onClose(resultado !== null); };
                   {campos.map((campo) => {
                     const precio = campo === "compra" ? compra : campo === "venta" ? venta : undefined;
                     const configuraPrecio = precio && mapeo[campo] !== undefined;
+                    const selectorTaller = campo === "stock" && stockMapeado && variasSucursales
+                      ? { id: `${id}-taller-stock`, ariaLabel: "Sucursal del stock", value: tallerStockActivo, onChange: setTallerStock }
+                      : campo === "ubicacion" && ubicacionMapeada && variasSucursales
+                        ? { id: `${id}-taller-ubicacion`, ariaLabel: "Sucursal de la ubicación", value: tallerUbicacionActivo, onChange: setTallerUbicacion }
+                        : null;
                     const controlId = `${id}-${campo}`;
                     const avisoId = `${controlId}-cotizacion-ayuda`;
 
@@ -384,11 +393,11 @@ const cerrar = () => { if (!ocupado) onClose(resultado !== null); };
                                 setError("");
                               }} />
                           </div>
-                          {campo === "stock" && stockMapeado && variasSucursales && (
+                          {selectorTaller && (
                             <div className="grid w-40 gap-1 md:w-52">
-                              <label htmlFor={`${id}-taller-stock`} className="text-xs font-medium">Sucursal</label>
-                              <Dropdown id={`${id}-taller-stock`} ariaLabel="Sucursal del stock" options={opcionesTalleres}
-                                value={tallerStockActivo} disabled={ocupado} style={SELECT_ESTILO} onChange={setTallerStock} />
+                              <label htmlFor={selectorTaller.id} className="text-xs font-medium">Sucursal</label>
+                              <Dropdown id={selectorTaller.id} ariaLabel={selectorTaller.ariaLabel} options={opcionesTalleres}
+                                value={selectorTaller.value} disabled={ocupado} style={SELECT_ESTILO} onChange={selectorTaller.onChange} />
                             </div>
                           )}
                           {configuraPrecio && (

@@ -232,6 +232,20 @@ describe("Modal de importación de catálogos", () => {
     expect(screen.getByRole("button", { name: "Confirmar carga" })).toBeDisabled();
   });
 
+  it("separa por fila los errores sin código aunque lleguen agrupados", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(dataResponse({
+      filas: [{ indices: [0, 1], error: "Falta el código interno." }],
+      puedeCopiar: false,
+    })));
+    render(<CatalogoImportacionModal onClose={vi.fn()} />);
+    await subirExcel(["Código", "Nombre"], ["", "Filtro"], false, [["", "Bujía"]]);
+    fireEvent.click(screen.getByRole("button", { name: "Revisar carga" }));
+    expect(await screen.findByText("Productos, fila 2")).toBeVisible();
+    expect(screen.getByText("Productos, fila 3")).toBeVisible();
+    expect(screen.getByText(/Filtro/)).toBeVisible();
+    expect(screen.getByText(/Bujía/)).toBeVisible();
+  });
+
   it("ignora las filas con error y confirma el resto del lote sin enviar su huella", async () => {
     const fetchMock = vi.fn()
       .mockResolvedValueOnce(dataResponse({
@@ -321,6 +335,59 @@ describe("Modal de importación de catálogos", () => {
     fireEvent.click(confirmar);
     expect(await screen.findByText("Carga confirmada.")).toBeVisible();
     expect(JSON.parse(fetchMock.mock.calls[1][1].body)).toMatchObject({ altas: ["0001"], tallerIds: ["t2"] });
+  });
+
+  it("con una sola sucursal carga la ubicación sin preguntar sucursal y muestra el resultado", async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(dataResponse({
+        filas: [{ indices: [0], codigo: "0001", revision: "revision-1" }],
+        puedeCopiar: false,
+      }))
+      .mockResolvedValueOnce(dataResponse({
+        altas: 0, cambios: 0, vinculos: 0, sinCambios: 1, ventaCero: [], costos: [],
+        ubicacion: { actualizados: 1, fallidos: 0 },
+      }));
+    vi.stubGlobal("fetch", fetchMock);
+    render(<CatalogoImportacionModal onClose={vi.fn()} />);
+    await subirExcel(["Código", "Nombre", "Ubicación"], ["0001", "Filtro", "Estante A-1"]);
+
+    expect(screen.getByRole("button", { name: "Ubicación" })).toHaveTextContent("C · Ubicación");
+    expect(screen.queryByRole("button", { name: "Sucursal de la ubicación" })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Revisar carga" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Confirmar carga" }));
+    expect(await screen.findByText("Se actualizó 1 ubicación.")).toBeVisible();
+    expect(JSON.parse(fetchMock.mock.calls[1][1].body)).toMatchObject({
+      tallerUbicacionId: "t1",
+      filas: [{ s: 0, r: 2, codigo: "0001", nombre: "Filtro", ubicacion: "Estante A-1" }],
+    });
+  });
+
+  it("con varias sucursales permite elegir el taller de la ubicación cuando se mapea la columna", async () => {
+    tenant.talleres = [TALLER_CENTRO, TALLER_NORTE];
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(dataResponse({
+        filas: [{ indices: [0], codigo: "0001", revision: "revision-1" }],
+        puedeCopiar: false,
+      }))
+      .mockResolvedValueOnce(dataResponse({
+        altas: 0, cambios: 0, vinculos: 0, sinCambios: 1, ventaCero: [], costos: [],
+        ubicacion: { actualizados: 1, fallidos: 0 },
+      }));
+    vi.stubGlobal("fetch", fetchMock);
+    render(<CatalogoImportacionModal onClose={vi.fn()} />);
+    await subirExcel(["Código", "Nombre", "Ubicación"], ["0001", "Filtro", "Estante B-2"]);
+
+    expect(screen.getByRole("button", { name: "Sucursal de la ubicación" })).toHaveTextContent("Taller Centro");
+    elegirOpcion("Sucursal de la ubicación", "Taller Norte");
+
+    fireEvent.click(screen.getByRole("button", { name: "Revisar carga" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Confirmar carga" }));
+    expect(await screen.findByText("Se actualizó 1 ubicación.")).toBeVisible();
+    expect(JSON.parse(fetchMock.mock.calls[1][1].body)).toMatchObject({
+      tallerUbicacionId: "t2",
+      filas: [{ s: 0, r: 2, codigo: "0001", nombre: "Filtro", ubicacion: "Estante B-2" }],
+    });
   });
 
   it("con varias sucursales no exige elegir sucursales si no hay productos nuevos", async () => {

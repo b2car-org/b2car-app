@@ -42,6 +42,7 @@ function esLote(value: Record<string, unknown>, proveedorId: string | null): val
   if (value.moneda !== "ARS" && value.moneda !== "USD") return false;
   if (value.cotizacion !== undefined && (typeof value.cotizacion !== "number" || !Number.isFinite(value.cotizacion))) return false;
   if (value.cotizacionVenta !== undefined && (typeof value.cotizacionVenta !== "number" || !Number.isFinite(value.cotizacionVenta) || value.cotizacionVenta <= 0)) return false;
+  if (value.tallerUbicacionId !== undefined && !isValidUuid(value.tallerUbicacionId)) return false;
   if (!Array.isArray(value.hojas) || !value.hojas.length || !value.hojas.every((nombre) => typeof nombre === "string" && nombre.length > 0 && nombre.length <= 31)) return false;
   if (!Array.isArray(value.filas) || !value.filas.length || value.filas.length > MAX_CATALOGO_FILAS) return false;
   const campos = new Set<string>(camposCatalogo(proveedorId !== null));

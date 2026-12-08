@@ -20,6 +20,7 @@ const columnas = {
   compra: { header: CAMPOS_CATALOGO.compra, key: "compra", numFmt: moneda },
   venta: { header: CAMPOS_CATALOGO.venta, key: "venta", numFmt: moneda },
   stock: { header: CAMPOS_CATALOGO.stock, key: "stock" },
+  ubicacion: { header: CAMPOS_CATALOGO.ubicacion, key: "ubicacion" },
 } satisfies Record<CampoCatalogo, ExcelColumnDef>;
 
 // Clave determinista por lote, sucursal y producto: reintentar la confirmación no duplica el stock inicial.
@@ -76,7 +77,7 @@ export function createCatalogoService(repo = catalogoRepository) {
       const { data, error } = await repo.general(supabase);
       if (error || !data) return { data: null, error };
       return { data: buildMultiSheetWorkbook({ sheets: [{
-        name: "Catálogo general", columns: camposCatalogo(false).filter((campo) => campo !== "stock").map((campo) => columnas[campo]),
+        name: "Catálogo general", columns: camposCatalogo(false).filter((campo) => campo !== "stock" && campo !== "ubicacion").map((campo) => columnas[campo]),
         rows: data.map((fila) => ({
           ...fila, categorias: codificarCategorias(fila.categorias), compra: Number(fila.costo_unitario), venta: Number(fila.precio_unitario),
         })),
@@ -89,6 +90,7 @@ export function createCatalogoService(repo = catalogoRepository) {
         p_proveedor: lote.proveedorId, p_filas: lote.filas.map((fila) => normalizarFila(fila, lote.proveedorId !== null, lote.cotizacionVenta)),
         p_moneda: monedaCosto, p_cotizacion: monedaCosto === "USD" ? lote.cotizacion ?? null : null,
         p_clave: confirmacion?.clave ?? null, p_revisiones: confirmacion?.revisiones ?? null,
+        ...(lote.tallerUbicacionId ? { p_taller_ubicacion: lote.tallerUbicacionId } : {}),
       });
     },
     async configurarStock(

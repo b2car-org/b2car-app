@@ -15,6 +15,7 @@ const alias: Partial<Record<CampoCatalogo, RegExp>> = {
   venta: /^(precio de venta|pvp)$/,
   categorias: /^categoria$/,
   stock: /^(stock|existencias?|cantidad|stock actual)$/,
+  ubicacion: /^(ubicacion|ubicacion fisica|posicion|estante|estanteria|deposito)$/,
 };
 
 function normalizarEncabezado(texto: string): string {

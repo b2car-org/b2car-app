@@ -49,6 +49,27 @@ describe("API de catálogo", () => {
     });
   });
 
+  it("tras confirmar envía p_taller_ubicacion y ubicacion en la misma RPC sin queries extras", async () => {
+    const tallerId = "a62fe43e-bcff-473d-93eb-0b6efe3aa103";
+    rpc.mockResolvedValue({ data: { cambios: 1, ubicacion: { actualizados: 1, fallidos: 0 } }, error: null });
+    const loteConUbicacion = {
+      ...lote,
+      tallerUbicacionId: tallerId,
+      filas: [{ s: 0, r: 2, codigo: " 000A ", ubicacion: "  Estante B-3  " }],
+    };
+    const response = await POST(new Request(url, {
+      method: "POST",
+      body: JSON.stringify({ ...loteConUbicacion, accion: "confirmar", clave, revisiones: { 0: "a".repeat(64) } }),
+    }));
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ data: { cambios: 1, ubicacion: { actualizados: 1, fallidos: 0 } } });
+    expect(rpc).toHaveBeenCalledExactlyOnceWith("rpc_importar_catalogo_productos", expect.objectContaining({
+      p_taller_ubicacion: tallerId,
+      p_filas: [{ s: 0, r: 2, codigo: "000A", ubicacion: "Estante B-3" }],
+    }));
+    expect(from).not.toHaveBeenCalled();
+  });
+
   it("no crea stock al revisar aunque lleguen altas y sucursales", async () => {
     rpc.mockResolvedValue({ data: { filas: [], puedeCopiar: false }, error: null });
     const response = await POST(new Request(url, {

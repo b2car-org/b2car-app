@@ -43,6 +43,7 @@ export const catalogoRepository = {
   async importar<T>(supabase: SupabaseClient, params: {
     p_proveedor: string | null; p_filas: unknown[]; p_moneda: "ARS" | "USD";
     p_cotizacion: number | null; p_clave: string | null; p_revisiones: Record<string, string> | null;
+    p_taller_ubicacion?: string | null;
   }): Promise<Resultado<T>> {
     const { data, error } = await supabase.rpc("rpc_importar_catalogo_productos", params);
     return { data: data as T | null, error };

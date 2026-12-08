@@ -13,6 +13,7 @@ export const CAMPOS_CATALOGO = {
   compra: "Precio Compra",
   venta: "Precio Venta",
   stock: "Stock físico",
+  ubicacion: "Ubicación",
 } as const;
 
 export type CampoCatalogo = keyof typeof CAMPOS_CATALOGO;
@@ -31,6 +32,7 @@ export type LoteCatalogo = {
   cotizacion?: number;
   // Si está presente, la columna de venta está expresada en USD.
   cotizacionVenta?: number;
+  tallerUbicacionId?: string;
 };
 
 export const MAX_TALLERES_STOCK = 50;
@@ -64,12 +66,13 @@ export type ResultadoCatalogo = {
   ventaCero: string[];
   costos: CostoCopiable[];
   stock?: { configurados: number; fallidos: number };
+  ubicacion?: { actualizados: number; fallidos: number };
 };
 
 export function camposCatalogo(proveedor: boolean): readonly CampoCatalogo[] {
   return proveedor
-    ? ["codigo", "codigoProveedor", "nombre", "compra", "venta", "stock"]
-    : ["codigo", "nombre", "marca", "modelo", "descripcion", "categorias", "compra", "venta", "stock"];
+    ? ["codigo", "codigoProveedor", "nombre", "compra", "venta", "stock", "ubicacion"]
+    : ["codigo", "nombre", "marca", "modelo", "descripcion", "categorias", "compra", "venta", "stock", "ubicacion"];
 }
 
 /** Cantidad entera no negativa del stock físico, o NaN si el valor no es válido. */

@@ -82,26 +82,31 @@ function ResumenCatalogo({ altas, cambios, vinculos, sinCambios, errores }: {
 export function CatalogoRevision({ revision, lote, disabled }: {
   revision: RevisionCatalogo; lote: LoteCatalogo; disabled: boolean;
 }) {
-  const [filtro, setFiltro] = useState(() => revision.filas.some((fila) => fila.error) ? "errores" : "todas");
+  const filasRevision = useMemo(() => revision.filas.flatMap((fila) => (
+    fila.error && !fila.codigo && fila.indices.length > 1
+      ? fila.indices.map((indice) => ({ ...fila, indices: [indice] }))
+      : [fila]
+  )), [revision.filas]);
+  const [filtro, setFiltro] = useState(() => filasRevision.some((fila) => fila.error) ? "errores" : "todas");
   const [busqueda, setBusqueda] = useState("");
   const [pagina, setPagina] = useState(0);
   const conteos = useMemo(() => Object.fromEntries(
-    Object.entries(COINCIDE).map(([clave, coincide]) => [clave, revision.filas.filter(coincide).length]),
-  ), [revision]);
+    Object.entries(COINCIDE).map(([clave, coincide]) => [clave, filasRevision.filter(coincide).length]),
+  ), [filasRevision]);
   // Texto buscable de cada fila: lo que se ve en la tabla más el nombre y el código del proveedor de origen.
-  const textos = useMemo(() => revision.filas.map((fila) => normalizarBusqueda([
+  const textos = useMemo(() => filasRevision.map((fila) => normalizarBusqueda([
     fila.codigo, fila.error,
     ...fila.indices.flatMap((indice) => {
       const item = lote.filas[indice];
       return [item.codigo, item.nombre, item.codigoProveedor, `${lote.hojas[item.s]}, fila ${item.r}`];
     }),
-  ].join(" "))), [revision, lote]);
+  ].join(" "))), [filasRevision, lote]);
   const filas = useMemo(() => {
     const terminos = normalizarBusqueda(busqueda).split(/\s+/).filter(Boolean);
-    return revision.filas.filter((fila, indice) => COINCIDE[filtro](fila) && terminos.every((termino) => textos[indice].includes(termino)));
-  }, [revision, textos, filtro, busqueda]);
+    return filasRevision.filter((fila, indice) => COINCIDE[filtro](fila) && terminos.every((termino) => textos[indice].includes(termino)));
+  }, [filasRevision, textos, filtro, busqueda]);
   const errores = conteos.errores;
-  const todasConError = errores === revision.filas.length;
+  const todasConError = errores === filasRevision.length;
   const buscando = busqueda.trim() !== "";
 
   return (
@@ -221,6 +226,18 @@ export function CatalogoResultado({ resultado, copiados }: {
         <p role="alert" className="flex items-center gap-2 rounded-lg bg-[var(--color-status-warning-bg-subtle)] px-3 py-2 text-sm">
           <TriangleAlert size={16} className="shrink-0 text-[var(--color-status-warning-text)]" aria-hidden="true" />
           {formatNumberAr(resultado.stock.fallidos)} stocks no pudieron configurarse. Podés hacerlo desde cada producto.
+        </p>
+      )}
+      {resultado.ubicacion && resultado.ubicacion.actualizados > 0 && (
+        <p role="status" className="flex items-center gap-2 rounded-lg bg-[var(--color-status-success-bg-subtle)] px-3 py-2 text-sm">
+          <CircleCheck size={16} className="shrink-0 text-[var(--color-status-success-text)]" aria-hidden="true" />
+          {resultado.ubicacion.actualizados === 1 ? "Se actualizó 1 ubicación." : `Se actualizaron ${formatNumberAr(resultado.ubicacion.actualizados)} ubicaciones.`}
+        </p>
+      )}
+      {resultado.ubicacion && resultado.ubicacion.fallidos > 0 && (
+        <p role="alert" className="flex items-center gap-2 rounded-lg bg-[var(--color-status-warning-bg-subtle)] px-3 py-2 text-sm">
+          <TriangleAlert size={16} className="shrink-0 text-[var(--color-status-warning-text)]" aria-hidden="true" />
+          {formatNumberAr(resultado.ubicacion.fallidos)} ubicaciones no pudieron actualizarse. Podés hacerlo desde cada producto.
         </p>
       )}
       {copiados !== null && copiados > 0 && (

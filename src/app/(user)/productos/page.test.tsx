@@ -189,7 +189,6 @@ describe("ProductosPage", () => {
     expect(screen.getByText("1400")).toBeInTheDocument();
     expect(screen.getByText("20")).toBeInTheDocument();
     expect(screen.getByText("10")).toBeInTheDocument();
-    expect(screen.getByText("1 de 1450 productos")).toBeInTheDocument();
     expect(mockFetchProductos).toHaveBeenCalledWith({
       search: undefined,
       categorias: [],

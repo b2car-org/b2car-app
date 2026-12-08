@@ -163,9 +163,6 @@ function ProductosPageContent() {
             <div style={styles.resultsHeader}>
               <div style={styles.resultsTitleGroup}>
                 <div style={styles.resultsTitle}><h2>Listado</h2></div>
-                <div style={styles.resultsCount}>
-                  {productos.length} de {totalProductos} productos
-                </div>
               </div>
 
               {/* Selector de vista (solo visible en pantallas desktop > lg) */}

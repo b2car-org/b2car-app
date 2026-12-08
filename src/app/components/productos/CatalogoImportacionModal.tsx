@@ -11,11 +11,11 @@ import { useTenant } from "@/app/providers/TenantProvider";
 import IconInput from "@/app/components/ui/IconInput";
 import Modal from "@/app/components/ui/Modal";
 import { tabNavStyles } from "@/app/components/ui/tabNavStyles";
-import { BREAKPOINTS } from "@/theme/theme";
+import { BREAKPOINTS, REQUIRED_ICON_COLOR } from "@/theme/theme";
 import { CatalogoCostos, CatalogoResultado, CatalogoRevision } from "./CatalogoRevision";
 import { catalogoProductosClient, ErrorCatalogo, urlCatalogo } from "@/clients/catalogoProductosClient";
 import {
-  CAMPOS_CATALOGO, camposCatalogo, parsearMontoCatalogo, type CostoCopiable, type LoteCatalogo,
+  CAMPOS_CATALOGO, camposCatalogo, parsearMontoCatalogo, type CampoCatalogo, type CostoCopiable, type LoteCatalogo,
   type MapeoCatalogo, type RevisionCatalogo, type ResultadoCatalogo,
 } from "@/lib/excel/catalogoImportacion";
 import { abrirCatalogo, extraerFilas, sugerirMapeo, validarEncabezados, type HojaCatalogo } from "@/lib/excel/catalogoWorkbook";
@@ -29,6 +29,8 @@ const MONEDAS = [
   { value: "ARS", label: "ARS · Pesos", selectedLabel: "ARS" },
   { value: "USD", label: "USD · Dólares", selectedLabel: "USD" },
 ];
+// Columnas que hay que asignar sí o sí: sin código no se puede revisar y sin nombre no se pueden dar de alta productos.
+const CAMPOS_OBLIGATORIOS: readonly CampoCatalogo[] = ["codigo", "nombre"];
 const SELECT_ESTILO = { width: "100%", minWidth: 0, minHeight: 38 };
 const TEXTO_SECUNDARIO = "text-sm text-[var(--color-text-secondary)]";
 const TAMANO_MODAL = {
@@ -362,6 +364,9 @@ const cerrar = () => { if (!ocupado) onClose(resultado !== null); };
                         className="grid min-w-0 items-end gap-y-1 border-[var(--color-border-subtle)] px-3 py-2 not-first:border-t sm:grid-cols-[minmax(9rem,1fr)_2fr] sm:gap-x-3">
                         <label htmlFor={`${id}-${campo}`} className="text-sm font-medium sm:flex sm:min-h-[38px] sm:items-center">
                           {CAMPOS_CATALOGO[campo]}
+                          {CAMPOS_OBLIGATORIOS.includes(campo) && (
+                            <span aria-hidden="true" className="ml-0.5 font-bold" style={{ color: REQUIRED_ICON_COLOR }}>*</span>
+                          )}
                         </label>
                         <div className="flex min-w-0 flex-wrap items-end gap-2">
                           <div className="min-w-22 flex-1">

@@ -133,6 +133,37 @@ describe("Modal de importación de catálogos", () => {
     });
   });
 
+  it("marca con un asterisco rojo solo las columnas obligatorias", async () => {
+    vi.stubGlobal("fetch", vi.fn());
+    render(<CatalogoImportacionModal onClose={vi.fn()} />);
+    await subirExcel(["Código", "Nombre", "Marca"], ["0001", "Filtro", "Bosch"]);
+
+    for (const campo of ["Código", "Nombre"]) {
+      const asterisco = within(screen.getByText(campo, { selector: "label" })).getByText("*");
+      expect(asterisco).toHaveAttribute("aria-hidden", "true");
+      expect(asterisco).toHaveStyle({ color: "rgb(221, 0, 0)" });
+    }
+    expect(within(screen.getByText("Marca", { selector: "label" })).queryByText("*")).not.toBeInTheDocument();
+    expect(within(screen.getByText("Precio Compra", { selector: "label" })).queryByText("*")).not.toBeInTheDocument();
+  });
+
+  it("muestra como máximo 2 decimales en el monto original en USD del precio de venta", async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(dataResponse({ venta: 1660 }))
+      .mockResolvedValueOnce(dataResponse({
+        filas: [{ indices: [0], codigo: "0001", venta: [0, 70747.54], revision: "revision" }], puedeCopiar: false,
+      }));
+    vi.stubGlobal("fetch", fetchMock);
+    render(<CatalogoImportacionModal onClose={vi.fn()} />);
+    await subirExcel(["Código", "Precio Compra", "Importe"], ["0001", 10, 42.619]);
+
+    elegirOpcion("Precio Venta", "C · Importe · 42.619");
+    elegirOpcion("Moneda de venta", "USD · Dólares");
+    await waitFor(() => expect(screen.getByLabelText(/Cotización de venta/)).toHaveValue("1660"));
+    fireEvent.click(screen.getByRole("button", { name: "Revisar carga" }));
+    expect(await screen.findByText(/^Precio de venta general/)).toHaveTextContent("Precio de venta general $0 → $70.747,54 (USD 42,62)");
+  });
+
   it("importa Precio Venta en USD sin cambiar la moneda de Precio Compra", async () => {
     const fetchMock = vi.fn()
       .mockResolvedValueOnce(dataResponse({ venta: 1660 }))

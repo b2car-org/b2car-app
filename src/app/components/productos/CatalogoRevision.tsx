@@ -190,7 +190,7 @@ export function CatalogoRevision({ revision, lote, disabled }: {
                       </p>}
                       {fila.venta && <p>
                         Precio de venta general {formatArs(fila.venta[0])} → <strong>{formatArs(fila.venta[1])}</strong>
-                        {lote.cotizacionVenta !== undefined && ventaOrigen !== undefined && ` (USD ${formatNumberAr(parsearMontoCatalogo(ventaOrigen), { maxDecimals: 6 })})`}
+                        {lote.cotizacionVenta !== undefined && ventaOrigen !== undefined && ` (USD ${formatNumberAr(parsearMontoCatalogo(ventaOrigen), { maxDecimals: 2 })})`}
                       </p>}
                       {otrosCampos?.length ? <p className="text-xs text-[var(--color-text-secondary)]">
                         {otrosCampos.map((campo) => CAMPOS_CATALOGO[campo]).join(", ")}

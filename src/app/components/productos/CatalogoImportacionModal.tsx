@@ -127,6 +127,9 @@ export default function CatalogoImportacionModal({ proveedor, onClose }: {
   const tallerIdsParaAltas = !variasSucursales ? talleres.map((taller) => taller.id)
     : stockMapeado ? (tallerStockActivo ? [tallerStockActivo] : [])
     : tallerIdsAltas.filter((tallerId) => opcionesTalleres.some((opcion) => opcion.value === tallerId));
+  // Con varias sucursales y sin columna de stock, hay que elegir al menos una para poder confirmar las altas.
+  const eligeSucursalesAltas = altasRevisadas.length > 0 && variasSucursales && !stockMapeado;
+  const faltanSucursalesAltas = eligeSucursalesAltas && tallerIdsParaAltas.length === 0;
   const puedeRevisar = mapeo.codigo !== undefined;
   const paso = resultado ? "Resultado" : vista ? "Revisión" : hojaActual ? "Columnas" : "Archivo";
   const indicePaso = PASOS.indexOf(paso);
@@ -193,7 +196,7 @@ export default function CatalogoImportacionModal({ proveedor, onClose }: {
   }
 
   async function confirmar() {
-    if (!vista) return;
+    if (!vista || faltanSucursalesAltas) return;
     setError("");
     setOcupado(true);
     try {
@@ -249,11 +252,15 @@ const cerrar = () => { if (!ocupado) onClose(resultado !== null); };
     : "Cargá tu archivo Excel";
   const mostrarCopia = vista?.revision.puedeCopiar && Boolean(resultado?.costos.length) && copiados === null;
   const destino = proveedor ? `el listado de ${proveedor.nombre}` : "el catálogo general";
-  const selectorSucursalesAltas = altasRevisadas.length > 0 && variasSucursales && !stockMapeado && (
+  const selectorSucursalesAltas = eligeSucursalesAltas && (
     <div className="grid gap-1 sm:max-w-md">
-      <span className="text-sm font-medium">Sucursales que usarán los productos nuevos</span>
+      <span className="text-sm font-medium">
+        Sucursales que usarán los productos nuevos
+        <span aria-hidden="true" className="ml-0.5 font-bold" style={{ color: REQUIRED_ICON_COLOR }}>*</span>
+      </span>
       <DropdownMultiSelect aria-label="Sucursales donde configurar los productos nuevos" options={opcionesTalleres}
-        value={tallerIdsAltas} onChange={setTallerIdsAltas} disabled={ocupado} placeholder="Sin configurar stock" />
+        value={tallerIdsAltas} onChange={setTallerIdsAltas} disabled={ocupado} placeholder="Seleccionar sucursales" />
+      {faltanSucursalesAltas && <p className={TEXTO_SECUNDARIO}>Elegí al menos una sucursal para continuar.</p>}
     </div>
   );
   const advertenciaVenta = esProveedor && mapeo.venta !== undefined && (
@@ -481,7 +488,7 @@ const cerrar = () => { if (!ocupado) onClose(resultado !== null); };
               <Button type="button" outline icon={<ArrowLeft size={16} aria-hidden="true" />} text="Volver"
                 disabled={ocupado} hideTextOnMobile={false} onClick={() => { setVista(null); setError(""); }} />
               <Button type="button" text={ocupado ? "Confirmando…" : "Confirmar carga"}
-                hideTextOnMobile={false} disabled={ocupado || requiereRevision || vista.revision.filas.every((fila) => fila.error)} onClick={confirmar} />
+                hideTextOnMobile={false} disabled={ocupado || requiereRevision || faltanSucursalesAltas || vista.revision.filas.every((fila) => fila.error)} onClick={confirmar} />
             </>
           ) : (
             <>

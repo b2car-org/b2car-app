@@ -3,7 +3,6 @@
 import { useMemo, useState } from "react";
 import { AlertCircle, ChevronLeft, ChevronRight, CircleCheck, TriangleAlert } from "lucide-react";
 import Badge from "@/app/components/ui/Badge";
-import Card from "@/app/components/ui/Card";
 import Checkbox from "@/app/components/ui/Checkbox";
 import Dropdown from "@/app/components/ui/Dropdown";
 import IconButton from "@/app/components/ui/IconButton";
@@ -223,16 +222,6 @@ export function CatalogoResultado({ resultado, copiados }: {
           <TriangleAlert size={16} className="shrink-0 text-[var(--color-status-warning-text)]" aria-hidden="true" />
           {formatNumberAr(resultado.stock.fallidos)} stocks no pudieron configurarse. Podés hacerlo desde cada producto.
         </p>
-      )}
-      {resultado.ventaCero.length > 0 && (
-        <Card>
-          <details>
-            <summary className="cursor-pointer text-sm font-medium">
-              {formatNumberAr(resultado.ventaCero.length)} {resultado.ventaCero.length === 1 ? "alta con precio de venta de $0" : "altas con precio de venta de $0"}
-            </summary>
-            <p className="mt-2 wrap-anywhere text-sm">{resultado.ventaCero.join(", ")}</p>
-          </details>
-        </Card>
       )}
       {copiados !== null && copiados > 0 && (
         <p role="status" className="flex items-center gap-2 rounded-lg bg-[var(--color-status-success-bg-subtle)] px-3 py-2 text-sm">

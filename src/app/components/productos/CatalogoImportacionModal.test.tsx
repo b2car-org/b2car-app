@@ -1,12 +1,13 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import ExcelJS from "exceljs";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { writeWorkbookBuffer } from "@/lib/excel/excelExportBuilder";
 import CatalogoImportacionModal from "./CatalogoImportacionModal";
 
-vi.mock("@/app/providers/TenantProvider", () => ({
-  useTenant: () => ({ talleres: [{ id: "t1", nombre: "Taller Centro" }] }),
-}));
+const TALLER_CENTRO = { id: "t1", nombre: "Taller Centro" };
+const TALLER_NORTE = { id: "t2", nombre: "Taller Norte" };
+const { tenant } = vi.hoisted(() => ({ tenant: { talleres: [] as { id: string; nombre: string }[] } }));
+vi.mock("@/app/providers/TenantProvider", () => ({ useTenant: () => tenant }));
 
 const proveedor = { id: "74a99a70-0d68-4e00-a746-ce5c4dbfbfa8", nombre: "Repuestos del Sur" };
 const dataResponse = (data: unknown) => Response.json({ data });
@@ -31,6 +32,7 @@ function elegirOpcion(campo: string, opcion: string) {
 }
 
 describe("Modal de importación de catálogos", () => {
+  beforeEach(() => { tenant.talleres = [TALLER_CENTRO]; });
   afterEach(() => vi.unstubAllGlobals());
 
   it("revisa todas las hojas compatibles en ARS, vuelve al mapeo y confirma en un request", async () => {
@@ -260,6 +262,78 @@ describe("Modal de importación de catálogos", () => {
     const body = JSON.parse(fetchMock.mock.calls[1][1].body);
     expect(body.revisiones).toEqual({ 1: "revision-2" });
     expect(body.filas).toHaveLength(2);
+  });
+
+  it("con una sola sucursal configura el stock de los productos nuevos sin preguntar y no lista las altas con venta en cero", async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(dataResponse({
+        filas: [{ indices: [0], codigo: "0001", alta: true, vinculo: true, revision: "revision-1" }],
+        puedeCopiar: false,
+      }))
+      .mockResolvedValueOnce(dataResponse({
+        altas: 1, cambios: 0, vinculos: 1, sinCambios: 0, ventaCero: ["0001"], costos: [],
+        stock: { configurados: 1, fallidos: 0 },
+      }));
+    vi.stubGlobal("fetch", fetchMock);
+    render(<CatalogoImportacionModal proveedor={proveedor} onClose={vi.fn()} />);
+    await subirExcel(["Código", "Código proveedor", "Nombre"], ["0001", "PN1", "Filtro"]);
+    fireEvent.click(screen.getByRole("button", { name: "Revisar carga" }));
+    expect(await screen.findByRole("button", { name: "Confirmar carga" })).toBeEnabled();
+    expect(screen.queryByText("Sucursales que usarán los productos nuevos")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Confirmar carga" }));
+    expect(await screen.findByText("Se configuró 1 stock.")).toBeVisible();
+    expect(screen.queryByText(/precio de venta de \$0/)).not.toBeInTheDocument();
+    expect(JSON.parse(fetchMock.mock.calls[1][1].body)).toMatchObject({ altas: ["0001"], tallerIds: ["t1"] });
+  });
+
+  it("con varias sucursales exige elegir al menos una para confirmar las altas", async () => {
+    tenant.talleres = [TALLER_CENTRO, TALLER_NORTE];
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(dataResponse({
+        filas: [{ indices: [0], codigo: "0001", alta: true, vinculo: true, revision: "revision-1" }],
+        puedeCopiar: false,
+      }))
+      .mockResolvedValueOnce(dataResponse({
+        altas: 1, cambios: 0, vinculos: 1, sinCambios: 0, ventaCero: [], costos: [],
+        stock: { configurados: 1, fallidos: 0 },
+      }));
+    vi.stubGlobal("fetch", fetchMock);
+    render(<CatalogoImportacionModal proveedor={proveedor} onClose={vi.fn()} />);
+    await subirExcel(["Código", "Código proveedor", "Nombre"], ["0001", "PN1", "Filtro"]);
+    fireEvent.click(screen.getByRole("button", { name: "Revisar carga" }));
+
+    const confirmar = await screen.findByRole("button", { name: "Confirmar carga" });
+    const selector = screen.getByLabelText("Sucursales donde configurar los productos nuevos");
+    expect(confirmar).toBeDisabled();
+    expect(screen.getByText("Elegí al menos una sucursal para continuar.")).toBeVisible();
+
+    fireEvent.click(selector);
+    fireEvent.click(screen.getByRole("checkbox", { name: "Taller Norte" }));
+    expect(confirmar).toBeEnabled();
+    expect(screen.queryByText("Elegí al menos una sucursal para continuar.")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Limpiar" }));
+    expect(confirmar).toBeDisabled();
+
+    fireEvent.click(selector);
+    fireEvent.click(screen.getByRole("checkbox", { name: "Taller Norte" }));
+    fireEvent.click(confirmar);
+    expect(await screen.findByText("Carga confirmada.")).toBeVisible();
+    expect(JSON.parse(fetchMock.mock.calls[1][1].body)).toMatchObject({ altas: ["0001"], tallerIds: ["t2"] });
+  });
+
+  it("con varias sucursales no exige elegir sucursales si no hay productos nuevos", async () => {
+    tenant.talleres = [TALLER_CENTRO, TALLER_NORTE];
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(dataResponse({
+      filas: [{ indices: [0], codigo: "0001", revision: "revision-1" }], puedeCopiar: false,
+    })));
+    render(<CatalogoImportacionModal proveedor={proveedor} onClose={vi.fn()} />);
+    await subirExcel(["Código", "Código proveedor", "Nombre"], ["0001", "PN1", "Filtro"]);
+    fireEvent.click(screen.getByRole("button", { name: "Revisar carga" }));
+
+    expect(await screen.findByRole("button", { name: "Confirmar carga" })).toBeEnabled();
+    expect(screen.queryByText("Sucursales que usarán los productos nuevos")).not.toBeInTheDocument();
   });
 
   it("filtra por tipo de fila, busca en todo el listado y pagina de a 10 filas", async () => {

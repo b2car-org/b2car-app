@@ -17,15 +17,15 @@ import { toISODateAppTimeZone } from "@/lib/fechas";
 const CUIT_A = "30712345671";
 const CUIT_B = "20123456786";
 const precarga = clienteReceptorState({
-  clienteId: "cliente", nombre: "Juan Pérez", domicilio: "Calle 1",
+  clienteId: "cliente", nombre: "Juan Pérez", domicilio: "Calle 1", jurisdiccion: "Buenos Aires",
   tipoDocumento: 86, numeroDocumento: CUIT_B, condicionIvaReceptorId: 5,
 });
 
 describe("receptor fiscal del formulario de factura", () => {
   it("empieza otro receptor vacío y restaura la precarga del cliente al volver", () => {
     const otro = otroReceptorState();
-    expect(otro.draft).toEqual({ modo: "OTRO", tipoDocumento: "80", numeroDocumento: "", nombre: "", domicilio: "", condicionIvaReceptorId: "" });
-    expect(precarga.draft).toMatchObject({ modo: "CLIENTE", nombre: "Juan Pérez", domicilio: "Calle 1", condicionIvaReceptorId: "5" });
+    expect(otro.draft).toEqual({ modo: "OTRO", tipoDocumento: "80", numeroDocumento: "", nombre: "", domicilio: "", jurisdiccion: "", condicionIvaReceptorId: "" });
+    expect(precarga.draft).toMatchObject({ modo: "CLIENTE", nombre: "Juan Pérez", domicilio: "Calle 1", jurisdiccion: "Buenos Aires", condicionIvaReceptorId: "5" });
   });
 
   it("no infiere consumidor final cuando ARCA no confirmó la condición del cliente", () => {
@@ -35,13 +35,14 @@ describe("receptor fiscal del formulario de factura", () => {
 
   it("al cambiar de CUIT A a B borra la identidad de A, incluso lo cargado a mano", () => {
     let receptor = setReceptorDocumento(otroReceptorState(), "80", CUIT_A);
-    receptor = applyPadronAutofill(receptor, `cuit:${CUIT_A}`, { nombre: "Empresa A", domicilio: "Domicilio A" });
+    receptor = applyPadronAutofill(receptor, `cuit:${CUIT_A}`, { nombre: "Empresa A", domicilio: "Domicilio A", jurisdiccion: "BUENOS AIRES" });
     receptor = editReceptorCampo(receptor, "domicilio", "Domicilio corregido A");
+    receptor = editReceptorCampo(receptor, "jurisdiccion", "CABA");
     receptor = applyCondicionAutofill(receptor, `cuit:${CUIT_A}`, { condicionIvaReceptorId: 1, cuit: CUIT_A });
 
     receptor = setReceptorDocumento(receptor, "80", CUIT_B);
 
-    expect(receptor.draft).toMatchObject({ numeroDocumento: CUIT_B, nombre: "", domicilio: "", condicionIvaReceptorId: "" });
+    expect(receptor.draft).toMatchObject({ numeroDocumento: CUIT_B, nombre: "", domicilio: "", jurisdiccion: "", condicionIvaReceptorId: "" });
     // Una respuesta tardía de A ya no corresponde al receptor vigente.
     expect(applyPadronAutofill(receptor, `cuit:${CUIT_A}`, { nombre: "Empresa A", domicilio: "Domicilio A" })).toBe(receptor);
     expect(applyCondicionAutofill(receptor, `cuit:${CUIT_A}`, { condicionIvaReceptorId: 1, cuit: CUIT_A })).toBe(receptor);

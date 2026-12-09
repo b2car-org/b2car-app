@@ -43,6 +43,7 @@ const FCE_LEGEND_FONT_SIZE = 7;
 const FCE_LEGEND_LINE_HEIGHT = 9;
 const FCE_LEGEND_BOTTOM_GAP = 10;
 const ASSOCIATED_LABEL = "Comprobante asociado:";
+const JURISDICCION_LABEL = "Jurisdicción:";
 const PATENTE_LABEL = "Patente:";
 const OBSERVACIONES_LABEL = "Observaciones:";
 const TRANSPARENCY_TITLE = "Régimen de Transparencia Fiscal al Consumidor (Ley 27.743)";
@@ -315,6 +316,8 @@ type FirstHeaderLayout = {
   receiverIvaExtraHeight: number;
   associatedLines: string[];
   associatedValueX: number;
+  jurisdiccionLines: string[];
+  jurisdiccionValueX: number;
   patenteLines: string[];
   patenteValueX: number;
 };
@@ -348,6 +351,10 @@ function getFirstHeaderLayout(invoice: FiscalPdfInvoice, fonts: Fonts): FirstHea
   const receiverAddressExtraHeight = Math.max(0, receiverAddressLines.length - 1) * 10;
   const receiverIvaLines = wrapText(receiverFiscalIvaLabel(number(receiver.condicionIvaReceptorId)), fonts.regular, 8, rightEdge - 360);
   const receiverIvaExtraHeight = Math.max(0, receiverIvaLines.length - 1) * 10;
+  const jurisdiccion = number(receiver.tipoDocumento) === 99 ? "" : sanitizeForFont(text(receiver.jurisdiccion), fonts.regular);
+  const jurisdiccionValueX = 50 + fonts.bold.widthOfTextAtSize(JURISDICCION_LABEL, 8) + 8;
+  const jurisdiccionLines = jurisdiccion ? wrapText(jurisdiccion, fonts.regular, 8, rightEdge - jurisdiccionValueX) : [];
+  const jurisdiccionExtraHeight = jurisdiccionLines.length ? 8 + jurisdiccionLines.length * 10 : 0;
   const reference = associatedReference(invoice);
   const associatedValueX = 50 + fonts.bold.widthOfTextAtSize(ASSOCIATED_LABEL, 8) + 8;
   const associatedLines = reference ? wrapText(reference, fonts.regular, 8, rightEdge - associatedValueX) : [];
@@ -361,9 +368,11 @@ function getFirstHeaderLayout(invoice: FiscalPdfInvoice, fonts: Fonts): FirstHea
     receiverNameExtraHeight,
     receiverAddressLines,
     receiverExtraHeight: receiverNameExtraHeight + receiverAddressExtraHeight + receiverIvaExtraHeight
-      + associatedExtraHeight + patenteExtraHeight,
+      + jurisdiccionExtraHeight + associatedExtraHeight + patenteExtraHeight,
     receiverIvaLines,
     receiverIvaExtraHeight,
+    jurisdiccionLines,
+    jurisdiccionValueX,
     associatedLines,
     associatedValueX,
     patenteLines,
@@ -526,6 +535,13 @@ async function drawFirstHeader(
     });
   });
   let extraY = receiverDetailsY - layout.receiverAddressLines.length * 10 - 8;
+  if (layout.jurisdiccionLines.length) {
+    page.drawText(JURISDICCION_LABEL, { x: 50, y: extraY, font: fonts.bold, size: 8 });
+    layout.jurisdiccionLines.forEach((line, index) => {
+      page.drawText(line, { x: layout.jurisdiccionValueX, y: extraY - index * 10, font: fonts.regular, size: 8 });
+    });
+    extraY -= layout.jurisdiccionLines.length * 10 + 8;
+  }
   if (layout.associatedLines.length) {
     page.drawText(ASSOCIATED_LABEL, { x: 50, y: extraY, font: fonts.bold, size: 8 });
     layout.associatedLines.forEach((line, index) => {

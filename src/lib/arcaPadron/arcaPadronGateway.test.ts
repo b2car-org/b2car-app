@@ -61,8 +61,8 @@ describe("adapter institucional de padrón ARCA", () => {
         nombre: "Ana",
         apellido: "Pérez",
         domicilio: [
-          { tipoDomicilio: "LEGAL", direccion: "Otra dirección" },
-          { tipoDomicilio: "FISCAL", direccion: "Av. Siempre Viva 123" },
+          { tipoDomicilio: "LEGAL", direccion: "Otra dirección", descripcionProvincia: "CORDOBA" },
+          { tipoDomicilio: "FISCAL", direccion: "Av. Siempre Viva 123", descripcionProvincia: "BUENOS AIRES" },
         ],
       },
     });
@@ -78,6 +78,7 @@ describe("adapter institucional de padrón ARCA", () => {
         razonSocial: null,
         nombreCompleto: "Ana Pérez",
         direccion: "Av. Siempre Viva 123",
+        jurisdiccion: "BUENOS AIRES",
       },
     });
     expect(arcaState.getTaxpayerDetails).toHaveBeenCalledWith(20123456786);

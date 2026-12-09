@@ -502,18 +502,33 @@ describe("vista HTML del comprobante", () => {
   it("imprime la patente en el receptor y las observaciones debajo del detalle", async () => {
     const sinOpciones = htmlTexts(await generateFiscalInvoiceHtml(invoice(draft)));
     expect(sinOpciones).not.toContain("Patente:");
+    expect(sinOpciones).not.toContain("Jurisdicción:");
     expect(sinOpciones.some((value) => value.startsWith("Observaciones:"))).toBe(false);
 
     const texts = htmlTexts(await generateFiscalInvoiceHtml(invoice({
       ...draft,
+      receptorSnapshot: { ...invoice().receptorSnapshot, jurisdiccion: "Buenos Aires" },
       presentacion: { patente: "AB123CD", observaciones: "Garantía de 3 meses.\nRetirar antes del viernes." },
     })));
+    expect(texts).toContain("Jurisdicción:");
+    expect(texts).toContain("Buenos Aires");
     expect(texts).toContain("Patente:");
     expect(texts).toContain("AB123CD");
     // Las observaciones van después de las líneas y conservan los saltos de línea.
     const observaciones = texts.indexOf("Observaciones: Garantía de 3 meses.");
     expect(observaciones).toBeGreaterThan(texts.indexOf("Mantenimiento de ópticas y luces"));
     expect(texts[observaciones + 1]).toBe("Retirar antes del viernes.");
+  });
+
+  it("omite la jurisdicción para consumidor final sin identificar aunque el snapshot la traiga", async () => {
+    const texts = htmlTexts(await generateFiscalInvoiceHtml(invoice({
+      ...draft,
+      receptorSnapshot: {
+        nombre: "Consumidor final", domicilio: null, jurisdiccion: "Buenos Aires",
+        tipoDocumento: 99, numeroDocumento: "0", condicionIvaReceptorId: 5,
+      },
+    })));
+    expect(texts).not.toContain("Jurisdicción:");
   });
 
   it("muestra las redes del taller una debajo de otra, bajo la condición IVA del emisor", async () => {

@@ -195,6 +195,8 @@ export type FacturaDraftInput = {
     nombre?: string;
     /** `undefined` conserva el domicilio resuelto; `null` lo informa vacío. */
     domicilio?: string | null;
+    /** `undefined` conserva la jurisdicción resuelta; `null` la informa vacía. */
+    jurisdiccion?: string | null;
     tipoDocumento: DocumentoFiscalTipo | null;
     numeroDocumento: string | null;
     condicionIvaReceptorId: CondicionIvaReceptorId | null;
@@ -681,6 +683,7 @@ async function getClientProfile(
         clienteId,
         nombre: lookup.person.razonSocial ?? lookup.person.nombreCompleto ?? nombre,
         domicilio: lookup.person.direccion ?? domicilio,
+        ...(lookup.person.jurisdiccion ? { jurisdiccion: lookup.person.jurisdiccion } : {}),
         tipoDocumento: company || (condicionIvaReceptorId !== null && condicionIvaReceptorId !== 5) ? 80 : 86,
         numeroDocumento: cuit,
         condicionIvaReceptorId,
@@ -1212,6 +1215,7 @@ export function parseFacturaDraftInput(value: unknown): FacturaDraftInput {
   }
   const nombre = optionalText(receiver.nombre, "El nombre del receptor");
   const domicilio = receiver.domicilio === null ? null : optionalText(receiver.domicilio, "El domicilio del receptor");
+  const jurisdiccion = receiver.jurisdiccion === null ? null : optionalText(receiver.jurisdiccion, "La jurisdicción del receptor");
   const descripcionDetalleSimplificado = optionalText(row.descripcionDetalleSimplificado, "La descripción del detalle simplificado");
   const observaciones = optionalText(row.observaciones, "Las observaciones");
   return {
@@ -1228,6 +1232,7 @@ export function parseFacturaDraftInput(value: unknown): FacturaDraftInput {
       ...(receiver.modo !== undefined ? { modo: receiver.modo as FacturaReceptorModo } : {}),
       ...(nombre !== undefined ? { nombre } : {}),
       ...(domicilio !== undefined ? { domicilio: domicilio || null } : {}),
+      ...(jurisdiccion !== undefined ? { jurisdiccion: jurisdiccion || null } : {}),
       tipoDocumento: parseDocumento(receiver.tipoDocumento),
       numeroDocumento: nullable(receiver.numeroDocumento),
       condicionIvaReceptorId: parseCondicion(receiver.condicionIvaReceptorId),
@@ -1306,8 +1311,10 @@ function emitterSnapshot(config: StoredConfig) {
 function receiverSnapshot(receiver: PerfilFiscalCliente) {
   const document = validateDocument(receiver.tipoDocumento, receiver.numeroDocumento);
   if (!receiver.condicionIvaReceptorId) throw new FacturacionValidationError("La condición IVA es obligatoria");
+  const jurisdiccion = text(receiver.jurisdiccion) || null;
   return {
     clienteId: receiver.clienteId, nombre: receiver.nombre, domicilio: receiver.domicilio,
+    ...(jurisdiccion ? { jurisdiccion } : {}),
     tipoDocumento: document.tipoDocumento, numeroDocumento: document.numeroDocumento,
     condicionIvaReceptorId: receiver.condicionIvaReceptorId,
     ...(receiver.identidadRevisada ? { identidadRevisada: true as const } : {}),
@@ -1465,6 +1472,7 @@ async function emitDocument(input: EmitDocumentInput): Promise<FacturaIssueResul
       ambiente: input.config.ambiente,
       emisor_snapshot: emitter,
       receptor_snapshot: receiver,
+      jurisdiccion: nullable(receiver.jurisdiccion),
       concepto: concept,
       fecha_comprobante: dates.fechaComprobante,
       fecha_servicio_desde: concept === 1 ? null : dates.fechaServicioDesde,
@@ -1606,7 +1614,10 @@ export function normalizedFacturaIntent(origenTipo: FacturaOrigenTipo, origenId:
       numeroDocumento: normalizeDocumentNumber(text(receiver?.numeroDocumento)),
       condicionIvaReceptorId: receiver?.condicionIvaReceptorId ?? null,
       ...(receiver?.modo !== undefined
-        ? { modo: receiver.modo, nombre: text(receiver.nombre), domicilio: text(receiver.domicilio) || null }
+        ? {
+          modo: receiver.modo, nombre: text(receiver.nombre), domicilio: text(receiver.domicilio) || null,
+          ...(receiver.jurisdiccion !== undefined ? { jurisdiccion: text(receiver.jurisdiccion) || null } : {}),
+        }
         : {}) },
     condicionVenta: text(input.condicionVenta), detalleSimplificado: input.detalleSimplificado === true,
     fceSistema: input.fceSistema ?? null, fcePreflightConfirmada: input.fcePreflightConfirmada === true,
@@ -1694,6 +1705,7 @@ function reviewedReceiver(input: FacturaDraftInput["receptor"], clienteId: strin
     clienteId: input.modo === "CLIENTE" ? clienteId : null,
     nombre: input.nombre ?? "",
     domicilio: input.domicilio ?? null,
+    ...(text(input.jurisdiccion) ? { jurisdiccion: text(input.jurisdiccion) } : {}),
     tipoDocumento: input.tipoDocumento,
     numeroDocumento: input.numeroDocumento,
     condicionIvaReceptorId: input.condicionIvaReceptorId,
@@ -1751,7 +1763,11 @@ async function prepareFacturaBase(
   const revisado = input.receptor.modo !== undefined;
   const anonymous = input.receptor.tipoDocumento === 99;
   if (revisado && !anonymous) {
-    receptorIdentidadIssues({ nombre: input.receptor.nombre ?? "", domicilio: input.receptor.domicilio ?? null })
+    receptorIdentidadIssues({
+      nombre: input.receptor.nombre ?? "",
+      domicilio: input.receptor.domicilio ?? null,
+      jurisdiccion: input.receptor.jurisdiccion ?? null,
+    })
       .forEach((issue) => collector.failWith(issue));
   }
 
@@ -1801,6 +1817,7 @@ async function prepareFacturaBase(
     condicionIvaReceptorId: input.receptor.condicionIvaReceptorId,
     ...(input.receptor.nombre !== undefined ? { nombre: input.receptor.nombre } : {}),
     ...(input.receptor.domicilio !== undefined ? { domicilio: input.receptor.domicilio } : {}),
+    ...(input.receptor.jurisdiccion !== undefined ? { jurisdiccion: input.receptor.jurisdiccion } : {}),
   };
   const document = collector.check(
     () => validateDocument(receiver.tipoDocumento, receiver.numeroDocumento),
@@ -2630,9 +2647,12 @@ function mapLine(value: unknown): FacturaLinea {
 }
 
 function profileFromSnapshot(value: DbRecord): PerfilFiscalCliente {
+  const jurisdiccion = nullable(value.jurisdiccion);
   return {
     clienteId: nullable(value.clienteId), nombre: text(value.nombre) || "Consumidor final",
-    domicilio: nullable(value.domicilio), tipoDocumento: parseDocumento(value.tipoDocumento),
+    domicilio: nullable(value.domicilio),
+    ...(jurisdiccion ? { jurisdiccion } : {}),
+    tipoDocumento: parseDocumento(value.tipoDocumento),
     numeroDocumento: nullable(value.numeroDocumento), condicionIvaReceptorId: parseCondicion(value.condicionIvaReceptorId),
     ...(value.identidadRevisada === true ? { identidadRevisada: true as const } : {}),
   };
@@ -2744,6 +2764,7 @@ export async function getFacturaDetalle(tenantId: string, facturaId: string): Pr
     ...mapSummary(invoice),
     fceCbu: nullable(invoice.fce_cbu),
     emisorSnapshot: record(invoice.emisor_snapshot), receptorSnapshot: record(invoice.receptor_snapshot),
+    jurisdiccion: nullable(invoice.jurisdiccion) ?? nullable(record(invoice.receptor_snapshot).jurisdiccion),
     fechas: {
       fechaComprobante: text(invoice.fecha_comprobante),
       fechaServicioDesde: nullable(invoice.fecha_servicio_desde),
@@ -2799,7 +2820,8 @@ export async function exportFacturasRows(tenantId: string, filters: FacturasList
 //     filas más bajas y pie en hoja nueva cuando no entra.
 // v10: unifica las plantillas v8 y v9, desarrolladas en ramas paralelas.
 // v11: agrega soporte para logo del negocio en el encabezado del PDF fiscal.
-const PDF_TEMPLATE_VERSION = "fiscal-v8";
+// v12: imprime la jurisdicción del receptor en el encabezado del PDF fiscal.
+const PDF_TEMPLATE_VERSION = "fiscal-v9";
 const PDF_BUCKET = "facturacion-comprobantes";
 export function isVerifiedFiscalPdfCache(input: {
   storedPath: string | null;
@@ -2831,11 +2853,17 @@ export async function resolvePdfReceiverSnapshot(tenantId: string, receiver: DbR
   try {
     const lookup = await lookupArcaPadronPerson(tipoDocumento, documento);
     if (lookup.status !== "FOUND") throw new Error("El padrón ARCA devolvió más de una persona para el CUIT");
-    return {
+    const resolved: DbRecord = {
       ...receiver,
       nombre: lookup.person.nombreCompleto,
       domicilio: lookup.person.direccion,
     };
+    if (lookup.person.jurisdiccion) {
+      resolved.jurisdiccion = lookup.person.jurisdiccion;
+    } else {
+      delete resolved.jurisdiccion;
+    }
+    return resolved;
   } catch (cause) {
     logger.error("No se pudieron obtener del padrón ARCA los datos del receptor del PDF", cause);
     throw new FacturacionValidationError(
@@ -2895,7 +2923,9 @@ export async function buildFacturaPdf(tenantId: string, facturaId: string): Prom
   ]);
   const fiscal: FiscalPdfInvoice = {
     id: detail.id, emisorSnapshot,
-    receptorSnapshot,
+    receptorSnapshot: detail.jurisdiccion && !receptorSnapshot.jurisdiccion
+      ? { ...receptorSnapshot, jurisdiccion: detail.jurisdiccion }
+      : receptorSnapshot,
     concepto: detail.concepto, fechaComprobante: detail.fechas.fechaComprobante,
     fechaServicioDesde: detail.fechas.fechaServicioDesde ?? null,
     fechaServicioHasta: detail.fechas.fechaServicioHasta ?? null,

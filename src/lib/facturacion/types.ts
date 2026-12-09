@@ -22,6 +22,7 @@ export type PerfilFiscalCliente = {
   clienteId: string | null;
   nombre: string;
   domicilio: string | null;
+  jurisdiccion?: string | null;
   tipoDocumento: DocumentoFiscalTipo | null;
   numeroDocumento: string | null;
   condicionIvaReceptorId: CondicionIvaReceptorId | null;
@@ -48,6 +49,7 @@ export type FacturaReceptorPrecarga = {
 
 export const RECEPTOR_NOMBRE_MAX = 200;
 export const RECEPTOR_DOMICILIO_MAX = 300;
+export const RECEPTOR_JURISDICCION_MAX = 120;
 export const DETALLE_SIMPLIFICADO_DESCRIPCION_DEFAULT = "Servicio de reparación y mantenimiento automotor";
 export const DETALLE_SIMPLIFICADO_DESCRIPCION_MAX = 200;
 export const OBSERVACIONES_FACTURA_MAX = 500;
@@ -197,6 +199,7 @@ export type FacturaElectronicaResumen = {
 export type FacturaElectronicaDetalle = FacturaElectronicaResumen & {
   emisorSnapshot: Record<string, unknown>;
   receptorSnapshot: Record<string, unknown>;
+  jurisdiccion?: string | null;
   fechas: FacturaFechaInput;
   condicionVenta: string;
   moneda: "PES";

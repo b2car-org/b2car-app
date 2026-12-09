@@ -3,6 +3,7 @@ import {
   DETALLE_SIMPLIFICADO_DESCRIPCION_MAX,
   OBSERVACIONES_FACTURA_MAX,
   RECEPTOR_DOMICILIO_MAX,
+  RECEPTOR_JURISDICCION_MAX,
   RECEPTOR_NOMBRE_MAX,
   type FacturaIssue,
   type FacturaOrigenTipo,
@@ -30,8 +31,8 @@ export function documentoNoCorrespondeMensaje(origenTipo: FacturaOrigenTipo): st
   return `El documento no corresponde al cliente ${cliente}. Para facturar a otra persona o empresa, elegí «Otro receptor / CUIT».`;
 }
 
-/** Nombre y domicilio que el comprobante imprime para un receptor identificado. */
-export function receptorIdentidadIssues(input: { nombre: string; domicilio: string | null }): FacturaIssue[] {
+/** Nombre, domicilio y jurisdicción que el comprobante imprime para un receptor identificado. */
+export function receptorIdentidadIssues(input: { nombre: string; domicilio: string | null; jurisdiccion?: string | null }): FacturaIssue[] {
   const issues: FacturaIssue[] = [];
   const nombre = input.nombre.trim();
   if (!nombre) {
@@ -49,6 +50,12 @@ export function receptorIdentidadIssues(input: { nombre: string; domicilio: stri
     issues.push({
       codigo: "RECEPTOR_DOMICILIO_EXTENSO", grupo: "RECEPTOR", campo: "receptor.domicilio",
       mensaje: `El domicilio no puede superar los ${RECEPTOR_DOMICILIO_MAX} caracteres.`, severidad: "error",
+    });
+  }
+  if ((input.jurisdiccion ?? "").trim().length > RECEPTOR_JURISDICCION_MAX) {
+    issues.push({
+      codigo: "RECEPTOR_JURISDICCION_EXTENSA", grupo: "RECEPTOR", campo: "receptor.jurisdiccion",
+      mensaje: `La jurisdicción no puede superar los ${RECEPTOR_JURISDICCION_MAX} caracteres.`, severidad: "error",
     });
   }
   return issues;

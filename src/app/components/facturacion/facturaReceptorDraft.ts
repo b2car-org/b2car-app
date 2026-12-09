@@ -12,10 +12,11 @@ export type ReceptorDraft = {
   numeroDocumento: string;
   nombre: string;
   domicilio: string;
+  jurisdiccion: string;
   condicionIvaReceptorId: string;
 };
 
-type IdentityField = "nombre" | "domicilio" | "condicion";
+type IdentityField = "nombre" | "domicilio" | "jurisdiccion" | "condicion";
 
 export type ReceptorState = {
   draft: ReceptorDraft;
@@ -27,7 +28,7 @@ export type ReceptorState = {
   autocompletado: { padron: string | null; condicion: string | null };
 };
 
-const SIN_MANUAL: Record<IdentityField, boolean> = { nombre: false, domicilio: false, condicion: false };
+const SIN_MANUAL: Record<IdentityField, boolean> = { nombre: false, domicilio: false, jurisdiccion: false, condicion: false };
 
 /**
  * Identidad fiscal del documento. CUIT y CUIL comparten número, así que cambiar
@@ -44,7 +45,7 @@ export function receptorIdentityKey(tipoDocumento: string, numeroDocumento: stri
 function anonymousDraft(modo: FacturaReceptorModo): ReceptorDraft {
   return {
     modo, tipoDocumento: "99", numeroDocumento: "", nombre: NOMBRE_CONSUMIDOR_FINAL,
-    domicilio: "", condicionIvaReceptorId: "5",
+    domicilio: "", jurisdiccion: "", condicionIvaReceptorId: "5",
   };
 }
 
@@ -61,6 +62,7 @@ export function clienteReceptorState(receptor: PerfilFiscalCliente): ReceptorSta
     numeroDocumento: receptor.numeroDocumento ?? "",
     nombre: receptor.nombre,
     domicilio: receptor.domicilio ?? "",
+    jurisdiccion: receptor.jurisdiccion ?? "",
     condicionIvaReceptorId: receptor.condicionIvaReceptorId ? String(receptor.condicionIvaReceptorId) : "",
   };
   const identidad = receptorIdentityKey(draft.tipoDocumento, draft.numeroDocumento);
@@ -73,7 +75,7 @@ export function clienteReceptorState(receptor: PerfilFiscalCliente): ReceptorSta
 /** Otro receptor: empieza vacío, sin heredar datos del cliente del origen. */
 export function otroReceptorState(): ReceptorState {
   const draft: ReceptorDraft = {
-    modo: "OTRO", tipoDocumento: "80", numeroDocumento: "", nombre: "", domicilio: "", condicionIvaReceptorId: "",
+    modo: "OTRO", tipoDocumento: "80", numeroDocumento: "", nombre: "", domicilio: "", jurisdiccion: "", condicionIvaReceptorId: "",
   };
   return state(draft, null);
 }
@@ -87,12 +89,12 @@ export function setReceptorDocumento(current: ReceptorState, tipoDocumento: stri
   const draft = { ...current.draft, tipoDocumento, numeroDocumento };
   const identidad = receptorIdentityKey(tipoDocumento, numeroDocumento);
   if (current.identidad === "99") {
-    return state({ ...draft, nombre: "", domicilio: "", condicionIvaReceptorId: "" }, identidad);
+    return state({ ...draft, nombre: "", domicilio: "", jurisdiccion: "", condicionIvaReceptorId: "" }, identidad);
   }
   if (identidad === current.identidad) return { ...current, draft };
   // Datos cargados mientras el documento estaba incompleto pasan al documento que se completa.
   if (current.identidad === null) return { ...current, draft, identidad };
-  return state({ ...draft, nombre: "", domicilio: "", condicionIvaReceptorId: "" }, identidad);
+  return state({ ...draft, nombre: "", domicilio: "", jurisdiccion: "", condicionIvaReceptorId: "" }, identidad);
 }
 
 /** Cambia el tipo; en el cliente del origen, volver a su tipo restaura su precarga. */
@@ -107,7 +109,7 @@ export function setReceptorTipoDocumento(current: ReceptorState, tipoDocumento: 
 
 export function editReceptorCampo(
   current: ReceptorState,
-  campo: "nombre" | "domicilio",
+  campo: "nombre" | "domicilio" | "jurisdiccion",
   value: string,
 ): ReceptorState {
   return { ...current, draft: { ...current.draft, [campo]: value }, manual: { ...current.manual, [campo]: true } };
@@ -124,7 +126,7 @@ export function editReceptorCondicion(current: ReceptorState, condicionIvaRecept
   if (current.draft.tipoDocumento === "99") {
     // Deja de ser un consumidor final anónimo: hay que identificar al receptor desde cero.
     return {
-      ...state({ ...next.draft, tipoDocumento: "80", numeroDocumento: "", nombre: "", domicilio: "" }, null),
+      ...state({ ...next.draft, tipoDocumento: "80", numeroDocumento: "", nombre: "", domicilio: "", jurisdiccion: "" }, null),
       manual: { ...SIN_MANUAL, condicion: true },
     };
   }
@@ -137,16 +139,17 @@ export function editReceptorCondicion(current: ReceptorState, condicionIvaRecept
   };
 }
 
-/** Nombre y domicilio del padrón: sólo completan campos vacíos y no corregidos de la misma identidad. */
+/** Nombre, domicilio y jurisdicción del padrón: sólo completan campos vacíos y no corregidos de la misma identidad. */
 export function applyPadronAutofill(
   current: ReceptorState,
   identidad: string,
-  person: { nombre: string | null; domicilio: string | null },
+  person: { nombre: string | null; domicilio: string | null; jurisdiccion?: string | null },
 ): ReceptorState {
   if (current.identidad !== identidad || current.autocompletado.padron === identidad) return current;
   const draft = { ...current.draft };
   if (person.nombre && !current.manual.nombre && !draft.nombre.trim()) draft.nombre = person.nombre;
   if (person.domicilio && !current.manual.domicilio && !draft.domicilio.trim()) draft.domicilio = person.domicilio;
+  if (person.jurisdiccion && !current.manual.jurisdiccion && !draft.jurisdiccion.trim()) draft.jurisdiccion = person.jurisdiccion;
   return { ...current, draft, autocompletado: { ...current.autocompletado, padron: identidad } };
 }
 

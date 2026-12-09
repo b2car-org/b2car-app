@@ -58,6 +58,7 @@ type FacturaDraftBody = {
     modo: "CLIENTE" | "OTRO";
     nombre: string;
     domicilio: string | null;
+    jurisdiccion: string | null;
     tipoDocumento: number;
     numeroDocumento: string;
     condicionIvaReceptorId: number | null;
@@ -293,6 +294,7 @@ export default function FacturaElectronicaModal({ open, arregloId, operacionId, 
         modo: receptor.draft.modo,
         nombre: receptor.draft.nombre,
         domicilio: receptor.draft.domicilio.trim() || null,
+        jurisdiccion: receptor.draft.tipoDocumento === "99" ? null : receptor.draft.jurisdiccion.trim() || null,
         tipoDocumento: Number(receptor.draft.tipoDocumento),
         numeroDocumento: receptor.draft.tipoDocumento === "99" ? "" : receptor.draft.numeroDocumento,
         condicionIvaReceptorId: condicionReceptor,

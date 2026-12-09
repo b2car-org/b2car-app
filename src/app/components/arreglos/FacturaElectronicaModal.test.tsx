@@ -31,7 +31,7 @@ const preflight = {
   diferenciasTotal: false,
   preciosIncluyenIva: true,
   emisor: { razonSocial: "Taller prueba", cuit: "20442094161", puntoVenta: 1, ambiente: "HOMOLOGACION", condicionIvaEmisor: "MONOTRIBUTISTA" },
-  receptor: { clienteId: "cliente-1", nombre: "Cliente prueba", domicilio: "Calle 1", tipoDocumento: 86, numeroDocumento: CUIT_B, condicionIvaReceptorId: 5 },
+  receptor: { clienteId: "cliente-1", nombre: "Cliente prueba", domicilio: "Calle 1", jurisdiccion: "Buenos Aires", tipoDocumento: 86, numeroDocumento: CUIT_B, condicionIvaReceptorId: 5 },
   clienteAsociado: { clienteId: "cliente-1", nombre: "Cliente prueba", documento: "12345678" },
   concepto: 2,
   documentoTipo: "FACTURA",
@@ -88,9 +88,9 @@ const authorized = {
   receptorNombre: "Cliente prueba", receptorDocumento: CUIT_B,
 };
 
-const persons: Record<string, { cuit: string; nombre: string; direccion: string | null }> = {
-  [CUIT_A]: { cuit: CUIT_A, nombre: "Empresa A SA", direccion: "Av. A 100" },
-  [CUIT_B]: { cuit: CUIT_B, nombre: "Empresa B SRL", direccion: null },
+const persons: Record<string, { cuit: string; nombre: string; direccion: string | null; jurisdiccion?: string | null }> = {
+  [CUIT_A]: { cuit: CUIT_A, nombre: "Empresa A SA", direccion: "Av. A 100", jurisdiccion: "CORDOBA" },
+  [CUIT_B]: { cuit: CUIT_B, nombre: "Empresa B SRL", direccion: null, jurisdiccion: null },
 };
 
 let handlers: Record<string, Handler>;
@@ -183,6 +183,8 @@ describe("FacturaElectronicaModal", () => {
     expect(screen.getByTestId("factura-numero-documento")).toBeDisabled();
     expect(screen.getByTestId("factura-receptor-nombre")).toBeDisabled();
     expect(screen.getByTestId("factura-receptor-domicilio")).toBeDisabled();
+    expect(screen.getByTestId("factura-receptor-jurisdiccion")).toHaveValue("Buenos Aires");
+    expect(screen.getByTestId("factura-receptor-jurisdiccion")).toBeDisabled();
     expect(screen.getByTestId("factura-tipo-documento")).toBeDisabled();
     expect(screen.getByTestId("factura-condicion-iva")).toBeDisabled();
     expect(screen.queryByTestId("factura-facturar-otro-cuit")).not.toBeInTheDocument();
@@ -198,7 +200,7 @@ describe("FacturaElectronicaModal", () => {
     expect(calls(`POST ${ENDPOINT}`)).toHaveLength(0);
     expect(calls("POST /api/facturacion/previsualizacion")[0].body).toMatchObject({
       origenTipo: "ARREGLO", origenId: "arreglo-1", detalleSimplificado: false,
-      receptor: { modo: "CLIENTE", nombre: "Cliente prueba", domicilio: "Calle 1", tipoDocumento: 86, numeroDocumento: CUIT_B, condicionIvaReceptorId: 5 },
+      receptor: { modo: "CLIENTE", nombre: "Cliente prueba", domicilio: "Calle 1", jurisdiccion: "Buenos Aires", tipoDocumento: 86, numeroDocumento: CUIT_B, condicionIvaReceptorId: 5 },
     });
     expect(screen.getByTestId("printable-document-viewer")).toBeInTheDocument();
     expect(previewHtmlShown()).toBe(previewHtml);
@@ -545,11 +547,13 @@ describe("FacturaElectronicaModal", () => {
     fireEvent.change(screen.getByTestId("factura-numero-documento"), { target: { value: CUIT_A } });
     await waitFor(() => expect(screen.getByTestId("factura-receptor-nombre")).toHaveValue("Empresa A SA"));
     expect(screen.getByTestId("factura-receptor-domicilio")).toHaveValue("Av. A 100");
+    expect(screen.getByTestId("factura-receptor-jurisdiccion")).toHaveValue("CORDOBA");
     await waitFor(() => expect(screen.getByTestId("factura-condicion-iva")).toHaveTextContent("Responsable inscripto"));
 
     fireEvent.change(screen.getByTestId("factura-numero-documento"), { target: { value: CUIT_B } });
     expect(screen.getByTestId("factura-receptor-nombre")).toHaveValue("");
     expect(screen.getByTestId("factura-receptor-domicilio")).toHaveValue("");
+    expect(screen.getByTestId("factura-receptor-jurisdiccion")).toHaveValue("");
     await waitFor(() => expect(screen.getByTestId("factura-receptor-nombre")).toHaveValue("Empresa B SRL"));
     expect(screen.getByTestId("factura-receptor-domicilio")).toHaveValue("");
     expect(screen.getByText("ARCA no informa domicilio para este documento. Podés completarlo.")).toBeInTheDocument();
@@ -613,9 +617,9 @@ describe("FacturaElectronicaModal", () => {
     expect(screen.getByTestId("modal-submit")).toBeEnabled();
   });
 
-  it("permite elegir la condición IVA del cliente sólo cuando ARCA no pudo confirmarla", async () => {
+  it("permite elegir la condición IVA y completar jurisdicción del cliente sólo cuando ARCA no pudo confirmarlas", async () => {
     handlers["GET /api/facturacion/receptor"] = () => json({
-      data: { receptor: { ...preflight.receptor, condicionIvaReceptorId: null }, clienteAsociado: preflight.clienteAsociado },
+      data: { receptor: { ...preflight.receptor, condicionIvaReceptorId: null, jurisdiccion: null }, clienteAsociado: preflight.clienteAsociado },
       error: null,
     });
     handlers["GET /api/fiscal/condicion-iva"] = () => json({ error: "No se pudo verificar la condición IVA en ARCA" }, 503);
@@ -624,6 +628,7 @@ describe("FacturaElectronicaModal", () => {
     expect(screen.getByTestId("factura-receptor-nombre")).toBeDisabled();
     expect(screen.getByTestId("factura-numero-documento")).toBeDisabled();
     expect(screen.getByTestId("factura-condicion-iva")).toBeEnabled();
+    expect(screen.getByTestId("factura-receptor-jurisdiccion")).toBeEnabled();
   });
 
   it("agrupa los errores del formulario sin pedir la revisión y lleva el foco al campo", async () => {

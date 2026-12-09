@@ -73,13 +73,13 @@ export function getArcaPadronB2carConfig(): ArcaPadronB2carConfig {
   }
 }
 
-function extractAddress(general: UnknownRecord): string | null {
+function selectAddress(general: UnknownRecord): UnknownRecord | null {
   const addresses = Array.isArray(general.domicilio) ? general.domicilio : [];
-  const selected = addresses
+  return addresses
     .map(record)
     .find((address) => text(address.tipoDomicilio).toUpperCase() === "FISCAL")
-    ?? addresses.map(record)[0];
-  return selected ? nullableText(selected.direccion) : null;
+    ?? addresses.map(record)[0]
+    ?? null;
 }
 
 function mapPerson(details: unknown, fallbackCuit: string): ArcaPadronPerson {
@@ -89,6 +89,7 @@ function mapPerson(details: unknown, fallbackCuit: string): ArcaPadronPerson {
   const apellido = nullableText(general.apellido);
   const razonSocial = nullableText(general.razonSocial);
   const nombreCompleto = razonSocial ?? ([nombre, apellido].filter(Boolean).join(" ") || "Contribuyente");
+  const address = selectAddress(general);
 
   return {
     cuit: normalizeDocument(text(value.idPersona ?? general.idPersona)) || fallbackCuit,
@@ -98,7 +99,8 @@ function mapPerson(details: unknown, fallbackCuit: string): ArcaPadronPerson {
     apellido,
     razonSocial,
     nombreCompleto,
-    direccion: extractAddress(general),
+    direccion: address ? nullableText(address.direccion) : null,
+    jurisdiccion: address ? nullableText(address.descripcionProvincia) : null,
   };
 }
 

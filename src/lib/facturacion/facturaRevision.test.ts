@@ -512,13 +512,13 @@ describe("precarga del formulario en dos partes", () => {
     expect(lookupArcaPadronPerson).not.toHaveBeenCalled();
   });
 
-  it("devuelve aparte el perfil fiscal del cliente desde la ficha y ARCA", async () => {
+  it("devuelve aparte el perfil fiscal del cliente desde la ficha y ARCA incluyendo jurisdicción", async () => {
     mockBillingDatabase();
     vi.mocked(lookupArcaPadronPerson).mockResolvedValue({
       status: "FOUND",
       person: {
         cuit: "20123456786", tipoPersona: "FISICA", estadoClave: "ACTIVO", nombre: "Juan", apellido: "Pérez",
-        razonSocial: null, nombreCompleto: "Juan Pérez", direccion: "Domicilio fiscal",
+        razonSocial: null, nombreCompleto: "Juan Pérez", direccion: "Domicilio fiscal", jurisdiccion: "CORDOBA",
       },
     });
     vi.mocked(lookupArcaInscriptionVatCondition).mockResolvedValue({
@@ -527,11 +527,24 @@ describe("precarga del formulario en dos partes", () => {
 
     await expect(getReceptorPrecarga(actor, "VENTA", "source")).resolves.toEqual({
       receptor: {
-        clienteId: "client", nombre: "Juan Pérez", domicilio: "Domicilio fiscal",
+        clienteId: "client", nombre: "Juan Pérez", domicilio: "Domicilio fiscal", jurisdiccion: "CORDOBA",
         tipoDocumento: 86, numeroDocumento: "20123456786", condicionIvaReceptorId: 5,
       },
       clienteAsociado: { clienteId: "client", nombre: "Juan Pérez", documento: "12345678" },
     });
+  });
+
+  it("persiste la jurisdicción en la factura de venta y en el snapshot del receptor", async () => {
+    const { invoices } = mockBillingDatabase();
+    const saleDraft = draft({ jurisdiccion: "CORDOBA" });
+    const { revision } = await previewSourceFactura(actor, "VENTA", "source", saleDraft);
+    expect(revision?.receptor.jurisdiccion).toBe("CORDOBA");
+
+    const result = await issueVentaElectronica(actor, "source", issueInput(saleDraft, revision!.revisionHash));
+
+    expect(result.httpStatus).toBe(201);
+    expect(invoices[0].jurisdiccion).toBe("CORDOBA");
+    expect(invoices[0].receptor_snapshot).toMatchObject({ jurisdiccion: "CORDOBA" });
   });
 });
 

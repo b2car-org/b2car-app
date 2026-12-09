@@ -9,6 +9,7 @@ export type ArcaPadronPerson = {
   razonSocial: string | null;
   nombreCompleto: string;
   direccion: string | null;
+  jurisdiccion?: string | null;
 };
 
 export type ArcaPadronLookupResult =

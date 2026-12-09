@@ -98,11 +98,20 @@ describe("receptor del PDF fiscal", () => {
     });
   });
 
-  it("usa razón social y domicilio del padrón cuando el CUIT no es el del cliente registrado", async () => {
+  it("usa razón social, domicilio y jurisdicción del padrón cuando el CUIT no es el del cliente registrado", async () => {
+    vi.mocked(lookupArcaPadronPerson).mockResolvedValue({
+      status: "FOUND",
+      person: {
+        cuit: "30712345671", tipoPersona: "JURIDICA", estadoClave: "ACTIVO",
+        nombre: "Otra Empresa SA", apellido: null, razonSocial: "Otra Empresa SA",
+        nombreCompleto: "Otra Empresa SA", direccion: "Av. Fiscal 456", jurisdiccion: "BUENOS AIRES",
+      },
+    });
     await expect(resolvePdfReceiverSnapshot("tenant-1", snapshot)).resolves.toEqual({
       ...snapshot,
       nombre: "Otra Empresa SA",
       domicilio: "Av. Fiscal 456",
+      jurisdiccion: "BUENOS AIRES",
     });
     expect(lookupArcaPadronPerson).toHaveBeenCalledWith(80, "30712345671");
   });
@@ -236,18 +245,18 @@ describe("datos del emisor para el PDF FCE", () => {
 describe("integridad de caché PDF fiscal", () => {
   const bytes = new TextEncoder().encode("PDF fiscal autorizado");
   const sha256 = createHash("sha256").update(bytes).digest("hex");
-  const path = "tenant-1/homologacion/factura-1/fiscal-v8.pdf";
+  const path = "tenant-1/homologacion/factura-1/fiscal-v9.pdf";
 
   it("permite redescargar la caché legítima cuando ruta, versión e hash coinciden", () => {
-    expect(isVerifiedFiscalPdfCache({ storedPath: path, storedVersion: "fiscal-v8", expectedPath: path, storedSha256: sha256, bytes })).toBe(true);
+    expect(isVerifiedFiscalPdfCache({ storedPath: path, storedVersion: "fiscal-v9", expectedPath: path, storedSha256: sha256, bytes })).toBe(true);
   });
 
   it("rechaza metadatos apuntados a otro objeto o bytes reemplazados", () => {
-    expect(isVerifiedFiscalPdfCache({ storedPath: "tenant-1/otro.pdf", storedVersion: "fiscal-v8", expectedPath: path, storedSha256: sha256, bytes })).toBe(false);
-    expect(isVerifiedFiscalPdfCache({ storedPath: path, storedVersion: "fiscal-v8", expectedPath: path, storedSha256: "0".repeat(64), bytes })).toBe(false);
+    expect(isVerifiedFiscalPdfCache({ storedPath: "tenant-1/otro.pdf", storedVersion: "fiscal-v9", expectedPath: path, storedSha256: sha256, bytes })).toBe(false);
+    expect(isVerifiedFiscalPdfCache({ storedPath: path, storedVersion: "fiscal-v9", expectedPath: path, storedSha256: "0".repeat(64), bytes })).toBe(false);
   });
   it("invalida la versión anterior aunque el hash coincida", () => {
-    expect(isVerifiedFiscalPdfCache({ storedPath: path, storedVersion: "fiscal-v7", expectedPath: path, storedSha256: sha256, bytes })).toBe(false);
+    expect(isVerifiedFiscalPdfCache({ storedPath: path, storedVersion: "fiscal-v8", expectedPath: path, storedSha256: sha256, bytes })).toBe(false);
   });
 });
 

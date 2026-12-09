@@ -277,6 +277,7 @@ export default function FacturaDetailPage() {
             <Info label="Nombre / razón social" value={invoice.receptorNombre} />
             <Info label="Documento" value={invoice.receptorDocumento ?? "Sin identificar"} />
             <Info label="Domicilio" value={value(invoice.receptorSnapshot, "domicilio")} />
+            <Info label="Jurisdicción" value={invoice.jurisdiccion || value(invoice.receptorSnapshot, "jurisdiccion")} />
             <Info label="Condición de venta" value={invoice.condicionVenta} />
           </Card>
         </div>

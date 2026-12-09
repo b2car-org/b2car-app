@@ -11,6 +11,7 @@ import { COLOR } from "@/theme/theme";
 import {
   CONDICIONES_IVA_RECEPTOR,
   RECEPTOR_DOMICILIO_MAX,
+  RECEPTOR_JURISDICCION_MAX,
   RECEPTOR_NOMBRE_MAX,
   TIPOS_DOCUMENTO_FISCAL,
   type CondicionIvaReceptorId,
@@ -104,6 +105,7 @@ export default function FacturaReceptorFields({
     onChange((current) => applyPadronAutofill(current, identidad, {
       nombre: persona.razonSocial ?? persona.nombreCompleto,
       domicilio: persona.direccion,
+      jurisdiccion: persona.jurisdiccion ?? null,
     }));
   }, [identidad, onChange, persona]);
 
@@ -128,6 +130,7 @@ export default function FacturaReceptorFields({
   // condición IVA cuando ARCA no pudo confirmarla al precargar.
   const datosDelCliente = draft.modo === "CLIENTE";
   const condicionEditable = !datosDelCliente || !precarga.draft.condicionIvaReceptorId;
+  const jurisdiccionEditable = !datosDelCliente || !precarga.draft.jurisdiccion;
   const estados: Estado[] = [];
   if (pendiente) {
     estados.push(errorCliente
@@ -329,6 +332,24 @@ export default function FacturaReceptorFields({
               data-testid="factura-receptor-domicilio"
               onChange={(event) => onChange((current) => editReceptorCampo(current, "domicilio", event.target.value))}
               {...fieldProps("receptor.domicilio")}
+            />
+          </div>
+          <div style={styles.field}>
+            <label htmlFor={FACTURA_CAMPO_INPUT_ID["receptor.jurisdiccion"]} style={styles.label}>
+              Jurisdicción <span style={styles.optional}>(opcional)</span>
+            </label>
+            <IconInput
+              id={FACTURA_CAMPO_INPUT_ID["receptor.jurisdiccion"]}
+              icon={null}
+              autoComplete="off"
+              maxLength={RECEPTOR_JURISDICCION_MAX}
+              value={anonymous || pendiente ? "" : draft.jurisdiccion}
+              disabled={disabled || pendiente || anonymous || !jurisdiccionEditable}
+              placeholder={pendiente ? CARGANDO : anonymous ? "No se informa" : "Sin jurisdicción informada"}
+              wrapperStyle={styles.inputWrapper}
+              data-testid="factura-receptor-jurisdiccion"
+              onChange={(event) => onChange((current) => editReceptorCampo(current, "jurisdiccion", event.target.value))}
+              {...fieldProps("receptor.jurisdiccion")}
             />
           </div>
         </div>

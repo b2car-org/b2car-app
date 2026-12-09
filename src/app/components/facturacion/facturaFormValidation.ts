@@ -30,6 +30,7 @@ export const FACTURA_CAMPO_INPUT_ID: Record<string, string> = {
   "receptor.numeroDocumento": "factura-numero-documento",
   "receptor.nombre": "factura-receptor-nombre",
   "receptor.domicilio": "factura-receptor-domicilio",
+  "receptor.jurisdiccion": "factura-receptor-jurisdiccion",
   "receptor.condicionIva": "factura-condicion-iva",
   condicionVenta: "factura-condicion-venta",
   "fechas.fechaComprobante": "factura-fecha-comprobante",
@@ -89,7 +90,7 @@ export function validateFacturaForm(input: FacturaFormValidationInput): FacturaI
     issues.push(issue("DOCUMENTO_NO_CORRESPONDE_AL_CLIENTE", "RECEPTOR", "receptor.numeroDocumento", documentoNoCorrespondeMensaje(input.origenTipo)));
   }
   if (tipoDocumento !== 99) {
-    issues.push(...receptorIdentidadIssues({ nombre: receptor.nombre, domicilio: receptor.domicilio }));
+    issues.push(...receptorIdentidadIssues({ nombre: receptor.nombre, domicilio: receptor.domicilio, jurisdiccion: receptor.jurisdiccion }));
   }
   if (!condicion) {
     issues.push(issue("RECEPTOR_CONDICION_IVA_REQUERIDA", "RECEPTOR", "receptor.condicionIva", "Seleccioná la condición frente al IVA del receptor."));

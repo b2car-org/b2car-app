@@ -89,7 +89,7 @@ describe("archivos fiscales", () => {
     expect(sheet.getRow(1).height).toBe(42);
     expect(sheet.getCell(1, col("impuestosNacionales")).alignment.wrapText).toBe(true);
     expect(sheet.views[0]).toMatchObject({ state: "frozen", ySplit: 1 });
-    expect(sheet.autoFilter).toBe("A1:X1");
+    expect(sheet.autoFilter).toBe("A1:Y1");
     expect(sheet.getCell(7, col("base21")).value).toBeNull();
     const summary = workbook.getWorksheet("Resumen")!;
     expect(summary.getColumn(1).values).toContain("Notas de crédito");
@@ -130,13 +130,13 @@ describe("archivos fiscales", () => {
       }
     }
   });
-  it("período vacío conserva las mismas 24 columnas sin provincia ni trazabilidad y resumen cero", async () => {
+  it("período vacío conserva las mismas 25 columnas sin trazabilidad y resumen cero", async () => {
     const report = buildFiscalReport({ headers: [], lines: [], associated: [] }, "tenant-a", fiscalTestFilters, fiscalTestCorte);
     const csv = await readCsv(serializeFiscalCsv(report));
     const workbook = await readXlsx(await serializeFiscalXlsx(report));
     const sheet = workbook.getWorksheet("Comprobantes")!;
     expect(csv.rowCount).toBe(1); expect(sheet.rowCount).toBe(1);
-    expect(sheet.columnCount).toBe(24); expect(sheet.getRow(1).values).toEqual(csv.getRow(1).values);
+    expect(sheet.columnCount).toBe(25); expect(sheet.getRow(1).values).toEqual(csv.getRow(1).values);
     expect(serializeFiscalCsv(report)).not.toMatch(/Provincia/);
     const summary = buildFiscalWorkbook(report).getWorksheet("Resumen")!;
     expect(summary.getColumn(1).values).not.toContain("Sin provincia");
@@ -330,7 +330,7 @@ describe("archivos fiscales", () => {
 
     expect(sheet.rowCount).toBe(6); // 1 header + 5 comprobantes
     expect(sheet.views[0]).toMatchObject({ state: "frozen", ySplit: 1 });
-    expect(sheet.autoFilter).toBe("A1:X1");
+    expect(sheet.autoFilter).toBe("A1:Y1");
 
     // Fila 2: H1 (Factura A)
     expect(sheet.getCell(2, col("tipo")).value).toBe("Factura A");

@@ -48,7 +48,7 @@ export type FiscalAmounts = Record<FiscalMoneyKey, number | null>;
 export type FiscalRow = FiscalAmounts & {
   fecha: string; numero: string; tipo: string; codigoArca: string; cae: string;
   caeVencimiento: string; cuitEmisor: string; receptor: string; documentoTipo: string;
-  documentoNumero: string; condicionIva: string; moneda: string;
+  documentoNumero: string; condicionIva: string; jurisdiccion: string; moneda: string;
   origen: string; origenId: string; asociado: string; facturaId: string;
   estadoDesglose: "COMPLETO" | "NO_APLICA_C" | "INCOMPLETO";
   observaciones: string;
@@ -70,6 +70,7 @@ export const FISCAL_COLUMNS: readonly FiscalColumn[] = [
   { key: "documentoTipo", header: "Tipo documento receptor", kind: "text" },
   { key: "documentoNumero", header: "Documento receptor", kind: "text" },
   { key: "condicionIva", header: "Condición IVA receptor", kind: "text" },
+  { key: "jurisdiccion", header: "Jurisdicción", kind: "text" },
   { key: "netoGravado", header: "Importe neto gravado", kind: "money" },
   { key: "sinIvaC", header: "Importe sin IVA clase C", kind: "money" },
   { key: "exento", header: "Importe exento", kind: "money" },

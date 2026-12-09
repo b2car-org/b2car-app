@@ -654,6 +654,7 @@ describe("reporteFiscalCalculos", () => {
         otrosTributos: cents(15),
         impuestosNacionales: cents(12),
         total: cents(136),
+        jurisdiccion: "",
       });
       expect(report.rows[0]).not.toHaveProperty("provincia");
       expect(report.rows[0].observaciones).toContain("sin detalle");

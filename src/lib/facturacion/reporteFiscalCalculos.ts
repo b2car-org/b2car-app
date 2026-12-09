@@ -223,6 +223,7 @@ function fiscalRow(header: FiscalHeader, lines: FiscalLine[], associated: Map<st
     documentoTipo: documentCode ? `${documentCode} - ${documentLabel ?? "Desconocido"}` : "",
     documentoNumero: requiredText(receptor.numeroDocumento, "documento receptor"),
     condicionIva: conditionCode ? `${conditionCode} - ${conditionLabel ?? "Desconocida"}` : "",
+    jurisdiccion: text(header.jurisdiccion) || text(receptor.jurisdiccion),
     moneda: requiredText(header.moneda, "moneda"),
     origen: header.origen_tipo, origenId: requiredText(header.origen_tipo === "ARREGLO" ? header.arreglo_id : header.operacion_id, "origen"),
     asociado, facturaId: header.id, clase: header.clase_comprobante, documento: header.documento_tipo,

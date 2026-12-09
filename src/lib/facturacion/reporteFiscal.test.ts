@@ -4,10 +4,10 @@ import { FISCAL_COLUMNS, FISCAL_MONEY_KEYS, parseFiscalFilters } from "./reporte
 const params = (extra = "") => new URLSearchParams(`reporte=fiscal&format=csv&desde=2026-10-01&hasta=2026-10-31${extra}`);
 
 describe("contrato fiscal", () => {
-  it("tiene 24 columnas únicas, sin provincia ni columnas de trazabilidad, y solo base/IVA al 21%", () => {
-    expect(FISCAL_COLUMNS).toHaveLength(24);
-    expect(new Set(FISCAL_COLUMNS.map(c => c.key)).size).toBe(24);
-    expect(FISCAL_COLUMNS.some(c => c.header.includes("Provincia"))).toBe(false);
+  it("tiene 25 columnas únicas, incluyendo jurisdicción, sin columnas de trazabilidad, y solo base/IVA al 21%", () => {
+    expect(FISCAL_COLUMNS).toHaveLength(25);
+    expect(new Set(FISCAL_COLUMNS.map(c => c.key)).size).toBe(25);
+    expect(FISCAL_COLUMNS.some(c => c.key === "jurisdiccion")).toBe(true);
     for (const key of ["moneda", "origenId", "asociado", "facturaId", "estadoDesglose"]) {
       expect(FISCAL_COLUMNS.some(c => c.key === key)).toBe(false);
     }

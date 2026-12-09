@@ -8,7 +8,7 @@ export type FiscalHeader = {
   id: string; tenant_id: string; fecha_comprobante: string; autorizada_at: string | null; created_at: string;
   documento_tipo: DocumentoFiscalClase; clase_comprobante: FacturaClase; tipo_comprobante: number;
   punto_venta: number | null; numero_comprobante: number | null; cae: string | null; cae_vencimiento: string | null;
-  emisor_snapshot: unknown; receptor_snapshot: unknown; moneda: string;
+  emisor_snapshot: unknown; receptor_snapshot: unknown; jurisdiccion?: string | null; moneda: string;
   origen_tipo: FacturaOrigenTipo; arreglo_id: string | null; operacion_id: string | null; documento_asociado_id: string | null;
   importe_neto_gravado: Numeric; importe_exento: Numeric; importe_no_gravado: Numeric;
   importe_iva: Numeric; importe_tributos: Numeric; otros_impuestos_nacionales: Numeric; total: Numeric;
@@ -31,7 +31,7 @@ export interface FacturasReporteRepository {
   read(client: SupabaseClient, tenantId: string, filters: FiscalScope, corte: string): Promise<ReadResult>;
 }
 
-const HEADER_COLUMNS = "id,tenant_id,fecha_comprobante,autorizada_at,created_at,documento_tipo,clase_comprobante,tipo_comprobante,punto_venta,numero_comprobante,cae,cae_vencimiento,emisor_snapshot,receptor_snapshot,moneda,origen_tipo,arreglo_id,operacion_id,documento_asociado_id,importe_neto_gravado,importe_exento,importe_no_gravado,importe_iva,importe_tributos,otros_impuestos_nacionales,total";
+const HEADER_COLUMNS = "id,tenant_id,fecha_comprobante,autorizada_at,created_at,documento_tipo,clase_comprobante,tipo_comprobante,punto_venta,numero_comprobante,cae,cae_vencimiento,emisor_snapshot,receptor_snapshot,jurisdiccion,moneda,origen_tipo,arreglo_id,operacion_id,documento_asociado_id,importe_neto_gravado,importe_exento,importe_no_gravado,importe_iva,importe_tributos,otros_impuestos_nacionales,total";
 const PAGE_SIZE = 500;
 const BATCH_SIZE = 100;
 

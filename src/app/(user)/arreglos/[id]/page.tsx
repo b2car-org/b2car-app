@@ -150,6 +150,11 @@ export default function ArregloDetailsPage() {
     setOpenModal(false);
   };
 
+  const handleArregloChange = async (actualizado: ArregloDetalleData["arreglo"]) => {
+    setData((prev) => (prev ? { ...prev, arreglo: { ...prev.arreglo, ...actualizado } } : prev));
+    await reload();
+  };
+
   const handleDeleteServicio = async (detalleId: string) => {
     if (!data?.arreglo?.id) return;
     const confirmed = await confirm({
@@ -616,10 +621,7 @@ export default function ArregloDetailsPage() {
         data={data}
         totalCalculado={totalCalculado}
         onOpenEdit={handleOpenEdit}
-        onArregloChange={async (nuevoArreglo) => {
-          setData((prev) => (prev ? { ...prev, arreglo: { ...prev.arreglo, ...nuevoArreglo } } : prev));
-          await reload();
-        }}
+        onArregloChange={handleArregloChange}
         canEmitFactura={canUseBilling && canEmitFactura}
         facturaElectronica={canUseBilling ? facturaElectronica : null}
         onOpenFactura={canUseBilling ? () => setOpenFacturaModal(true) : undefined}
@@ -735,12 +737,11 @@ export default function ArregloDetailsPage() {
         <ArregloModal
           open={openModal}
           onClose={handleCloseModal}
-          onSubmitSuccess={async (nuevo) => {
-            setData((prev) => (prev ? { ...prev, arreglo: { ...prev.arreglo, ...nuevo } } : prev));
-            await reload();
-          }}
+          onSubmitSuccess={handleArregloChange}
+          onPagoUpdated={handleArregloChange}
           vehiculoId={arreglo.vehiculo.id}
           initial={arreglo}
+          facturaEstado={facturaElectronica?.estado}
         />
       )}
       <CuentaCompraAutomaticaModal

@@ -2,7 +2,6 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { css } from "@emotion/react";
-import { CheckCircle2 } from "lucide-react";
 import {
   type PagoDraftItem,
   CREATE_CUENTA_VALUE,
@@ -302,13 +301,6 @@ export default function CobroArregloModal({ open, arregloId, onClose, onPaid }: 
           isReady={isReady}
         />
 
-        {saldoPendiente <= 0 && precioFinal > 0 ? (
-          <div css={styles.alertSuccess}>
-            <CheckCircle2 size={18} color={COLOR.SEMANTIC.SUCCESS} />
-            <span>El arreglo se encuentra <strong>totalmente pagado</strong>. Podés registrar cobros adicionales o anular cobros existentes.</span>
-          </div>
-        ) : null}
-
         <PagoCondicionSection
           tipo="ARREGLO"
           totalOperacion={totalSumDraft}
@@ -342,18 +334,6 @@ const styles = {
     flexDirection: "column",
     gap: 16,
     paddingTop: 4,
-  }),
-  alertSuccess: css({
-    display: "flex",
-    alignItems: "center",
-    gap: 10,
-    padding: "10px 14px",
-    borderRadius: 8,
-    backgroundColor: COLOR.STATUS.SUCCESS.BG_SUBTLE,
-    border: `1px solid ${COLOR.STATUS.SUCCESS.BORDER}`,
-    fontSize: 13,
-    color: COLOR.TEXT.PRIMARY,
-    lineHeight: 1.4,
   }),
   simplePayment: css({
     display: "flex",

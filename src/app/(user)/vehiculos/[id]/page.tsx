@@ -235,6 +235,7 @@ export default function VehiculoDetailsPage() {
           vehiculoId={vehiculo.id}
           initial={editArreglo}
           onClose={handleCloseModal}
+          onPagoUpdated={handlePagoUpdated}
         />
       )}
       {vehiculo && (

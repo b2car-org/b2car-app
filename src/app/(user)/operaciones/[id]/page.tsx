@@ -489,6 +489,10 @@ export default function OperacionDetailPage() {
         </Card>
       )}
 
+      {isCompra && canViewRecibidos && (
+        <OperacionDocumentosAsociados key={operacion.id} operacionId={operacion.id} refreshKey={recibidosVersion} />
+      )}
+
       {/* Tabla de Productos / Líneas de Stock */}
       {isComercial && (operacion.lineas ?? []).length > 0 && (
         <Card style={{ padding: 0, overflow: "hidden" }}>
@@ -649,9 +653,9 @@ export default function OperacionDetailPage() {
         </Card>
       )}
 
-      {/* Facturas y retenciones recibidas del proveedor (abren su pantalla de detalle) */}
-      {(isCompra || isGasto) && canViewRecibidos && (
-        <OperacionDocumentosAsociados operacionId={operacion.id} refreshKey={recibidosVersion} />
+      {/* Facturas y retenciones recibidas para el gasto */}
+      {isGasto && canViewRecibidos && (
+        <OperacionDocumentosAsociados key={operacion.id} operacionId={operacion.id} refreshKey={recibidosVersion} />
       )}
 
       {/* Historial de Entregas / Recepciones de Stock */}

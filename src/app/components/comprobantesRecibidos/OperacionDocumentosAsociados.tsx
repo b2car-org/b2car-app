@@ -37,10 +37,12 @@ export function comprobanteRecibidoResumen(comprobante: ComprobanteRecibido): Co
 export default function OperacionDocumentosAsociados({ operacionId, refreshKey = 0 }: Props) {
   const [documentos, setDocumentos] = useState<DocumentoListado[]>([]);
   const [cargando, setCargando] = useState(true);
+  const [error, setError] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
     setCargando(true);
+    setError(false);
     comprobantesRecibidosClient
       .listByOperacion(operacionId)
       .then((datos) => {
@@ -53,8 +55,9 @@ export default function OperacionDocumentosAsociados({ operacionId, refreshKey =
         })));
       })
       .catch((cause: unknown) => {
+        if (cancelled) return;
         logger.error("Error cargando los documentos recibidos de la operación", cause);
-        if (!cancelled) setDocumentos([]);
+        setError(true);
       })
       .finally(() => {
         if (!cancelled) setCargando(false);
@@ -64,7 +67,7 @@ export default function OperacionDocumentosAsociados({ operacionId, refreshKey =
     };
   }, [operacionId, refreshKey]);
 
-  if (!cargando && documentos.length === 0) return null;
+  if (!cargando && !error && documentos.length === 0) return null;
 
   return (
     <section style={styles.section} aria-labelledby="operacion-documentos-asociados" data-testid="operacion-documentos-asociados">
@@ -73,6 +76,7 @@ export default function OperacionDocumentosAsociados({ operacionId, refreshKey =
         <div style={styles.subtitle}>Facturas y retenciones recibidas del proveedor</div>
       </div>
       <DocumentosAsociadosList documentos={documentos} cargando={cargando} />
+      {error && <p role="status" style={styles.error}>No se pudieron cargar los documentos asociados.</p>}
     </section>
   );
 }
@@ -81,4 +85,5 @@ const styles = {
   section: { display: "flex", flexDirection: "column" as const, gap: 12 },
   title: { fontSize: 20, fontWeight: 600, margin: 0 },
   subtitle: { color: COLOR.TEXT.SECONDARY, marginTop: 2 },
+  error: { color: COLOR.TEXT.SECONDARY, margin: 0 },
 } as const;

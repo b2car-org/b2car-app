@@ -2,11 +2,15 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi, beforeEach } from "vitest";
 import ArregloModal from "./ArregloModal";
 import type { Arreglo } from "@/model/types";
+import { Permission, type PermissionValue } from "@/lib/permissions";
 
 const mocks = vi.hoisted(() => ({
   create: vi.fn(),
   update: vi.fn(),
   fetchById: vi.fn(),
+  cobrar: vi.fn(),
+  anularCobro: vi.fn(),
+  hasPermission: vi.fn(),
   confirm: vi.fn(),
   successToast: vi.fn(),
   errorToast: vi.fn(),
@@ -35,6 +39,8 @@ vi.mock("@/app/providers/ArreglosProvider", () => ({
     create: mocks.create,
     update: mocks.update,
     fetchById: mocks.fetchById,
+    cobrar: mocks.cobrar,
+    anularCobro: mocks.anularCobro,
   }),
 }));
 
@@ -42,13 +48,14 @@ vi.mock("@/app/providers/CuentasFinancierasProvider", () => ({
   useCuentasFinancieras: () => ({
     loading: false,
     createCuenta: vi.fn(),
+    cuentaFavorita: { id: "cuenta-1", nombre: "Caja del taller" },
   }),
 }));
 
 vi.mock("@/app/providers/TenantProvider", () => ({
   useTenant: () => ({
     tallerSeleccionadoId: "taller-1",
-    hasPermission: () => true,
+    hasPermission: mocks.hasPermission,
   }),
 }));
 
@@ -82,104 +89,169 @@ vi.mock("@/app/providers/EmpleadosProvider", () => ({
   useEmpleados: () => ({ empleados: [], isLoading: false }),
 }));
 
-describe("ArregloModal - toggle de IVA", () => {
+describe("ArregloModal", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mocks.hasPermission.mockReturnValue(true);
   });
 
-  it("mantiene el estado del toggle de IVA durante el guardado y ante re-renders del padre", async () => {
-    let resolveUpdate: (val: unknown) => void = () => {};
-    mocks.update.mockImplementation(
-      () =>
-        new Promise((resolve) => {
-          resolveUpdate = resolve;
-        })
-    );
-
+  it("guarda solo el kilometraje al editar un arreglo totalmente pagado", async () => {
     const initial = {
       id: "arr-1",
-      estado: "EN_PROCESO" as const,
+      estado: "TERMINADO",
+      fecha: "2026-10-13T10:00:00Z",
+      kilometraje_leido: 50000,
+      combustible_leido: 50,
+      observaciones: "Test",
+      precio_final: 10000,
+      total_cobrado: 10000,
+      esta_pago: true,
+      precios_incluyen_iva: true,
+      es_facturable: true,
+    } as Arreglo;
+    const recargado = { ...initial, observaciones: "Observaciones actualizadas desde otra sesión" };
+    const actualizado = { ...recargado, kilometraje_leido: 51000 };
+    mocks.update.mockResolvedValueOnce(actualizado);
+    const onSubmitSuccess = vi.fn();
+    const onClose = vi.fn();
+
+    const { rerender } = render(
+      <ArregloModal
+        open
+        vehiculoId="veh-1"
+        initial={initial}
+        facturaEstado="AUTORIZADA"
+        onClose={onClose}
+        onSubmitSuccess={onSubmitSuccess}
+      />
+    );
+
+    expect(screen.getByTestId("toggle-iva")).toBeDisabled();
+    expect(screen.getByTestId("arreglo-estado-badge")).toBeDisabled();
+    expect(screen.queryByTestId("arreglo-cuenta-financiera")).not.toBeInTheDocument();
+    fireEvent.change(screen.getByPlaceholderText("123456"), { target: { value: "51000" } });
+    rerender(
+      <ArregloModal
+        open
+        vehiculoId="veh-1"
+        initial={recargado}
+        facturaEstado="AUTORIZADA"
+        onClose={onClose}
+        onSubmitSuccess={onSubmitSuccess}
+      />
+    );
+    const guardar = screen.getByRole("button", { name: "Guardar cambios" });
+    expect(guardar).toBeEnabled();
+    fireEvent.click(guardar);
+
+    await waitFor(() => expect(onSubmitSuccess).toHaveBeenCalledWith(actualizado));
+    expect(mocks.update).toHaveBeenCalledExactlyOnceWith("arr-1", { kilometraje_leido: 51000 });
+    expect(mocks.create).not.toHaveBeenCalled();
+  });
+
+  it("muestra fecha y switches bloqueados y guarda los campos habilitados", async () => {
+    const initial = {
+      id: "arr-1",
+      estado: "EN_PROGRESO",
       fecha: "2026-10-13T10:00:00Z",
       kilometraje_leido: 50000,
       combustible_leido: 50,
       precio_final: 10000,
-      precios_incluyen_iva: true,
-      es_facturable: true,
-      observaciones: "Test",
-    };
-
-    const onClose = vi.fn();
-
-    const initialArreglo = initial as unknown as Arreglo;
-
-    const { rerender } = render(
-      <ArregloModal
-        open={true}
-        vehiculoId="veh-1"
-        initial={{ ...initialArreglo }}
-        onClose={onClose}
-      />
-    );
-
-    const toggle = screen.getByTestId("toggle-iva");
-    expect(toggle).toHaveAttribute("aria-checked", "false");
-
-    // El usuario activa el toggle de IVA
-    fireEvent.click(toggle);
-    expect(toggle).toHaveAttribute("aria-checked", "true");
-
-    // Simulamos un re-render del padre (por ejemplo, con un nuevo objeto initial con valores viejos)
-    rerender(
-      <ArregloModal
-        open={true}
-        vehiculoId="veh-1"
-        initial={{ ...initialArreglo }}
-        onClose={onClose}
-      />
-    );
-
-    // El toggle NO debe volver a false
-    expect(toggle).toHaveAttribute("aria-checked", "true");
-
-    // Al apretar guardar
-    const submitBtn = screen.getByRole("button", { name: "Guardar cambios" });
-    fireEvent.click(submitBtn);
-
-    // Mientras la actualización está en vuelo (submitting=true)
-    await waitFor(() => {
-      expect(mocks.update).toHaveBeenCalledTimes(1);
-    });
-
-    expect(mocks.update).toHaveBeenCalledWith(
-      "arr-1",
-      expect.objectContaining({
-        precios_incluyen_iva: false,
-      })
-    );
-
-    // Simulamos otro re-render del padre que ocurre mientras update() está en vuelo
-    rerender(
-      <ArregloModal
-        open={true}
-        vehiculoId="veh-1"
-        initial={{ ...initialArreglo }}
-        onClose={onClose}
-      />
-    );
-
-    // El toggle debe continuar en true, sin transición ni reseteo
-    expect(toggle).toHaveAttribute("aria-checked", "true");
-
-    // Completamos el guardado
-    resolveUpdate({
-      id: "arr-1",
       precios_incluyen_iva: false,
-    });
+      es_facturable: false,
+      observaciones: "Test",
+    } as Arreglo;
+    const cambios = {
+      estado: "TERMINADO",
+      kilometraje_leido: 51000,
+      combustible_leido: 75,
+      observaciones: "Service completado",
+    };
+    mocks.update.mockResolvedValueOnce({ ...initial, ...cambios });
 
-    await waitFor(() => {
-      expect(onClose).toHaveBeenCalledWith(true);
-    });
+    render(<ArregloModal open vehiculoId="veh-1" initial={initial} onClose={vi.fn()} />);
+
+    expect(screen.getByRole("button", { name: "Elegir fecha del arreglo" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Elegir fecha del arreglo" })).toHaveTextContent("13/10/2026");
+    expect(screen.getByTestId("toggle-iva")).toBeDisabled();
+    expect(screen.getByTestId("toggle-iva")).toHaveAttribute("aria-checked", "true");
+    const facturable = screen.getByRole("switch", { name: "Arreglo facturable" });
+    expect(facturable).toBeDisabled();
+    expect(facturable).toHaveAttribute("aria-checked", "false");
+
+    fireEvent.click(screen.getByTestId("arreglo-estado-badge"));
+    fireEvent.click(screen.getByTestId("arreglo-estado-option-TERMINADO"));
+    fireEvent.change(screen.getByPlaceholderText("123456"), { target: { value: "51000" } });
+    fireEvent.change(screen.getByTestId("arreglo-combustible"), { target: { value: "75" } });
+    fireEvent.change(screen.getByTestId("arreglo-observaciones"), { target: { value: "Service completado" } });
+    fireEvent.click(screen.getByRole("button", { name: "Guardar cambios" }));
+
+    await waitFor(() => expect(mocks.update).toHaveBeenCalledExactlyOnceWith("arr-1", cambios));
   });
+
+  it("permite cobrar y anular desde la edición conservando el kilometraje en edición", async () => {
+    const initial = {
+      id: "arr-1", estado: "TERMINADO", fecha: "2026-10-13T10:00:00Z",
+      kilometraje_leido: 50000, precio_final: 10000, total_cobrado: 0, esta_pago: false,
+    } as Arreglo;
+    const pagado = { ...initial, total_cobrado: 10000, esta_pago: true };
+    const cobro = {
+      id: "cobro-1", operacion_id: "op-cobro-1", importe: 10000,
+      cuenta_nombre: "Caja del taller", fecha: initial.fecha,
+    };
+    mocks.fetchById
+      .mockResolvedValueOnce({ arreglo: initial, cobros: [] })
+      .mockResolvedValueOnce({ arreglo: pagado, cobros: [cobro] })
+      .mockResolvedValueOnce({ arreglo: initial, cobros: [] });
+    mocks.cobrar.mockResolvedValueOnce(pagado);
+    mocks.confirm.mockResolvedValueOnce(true);
+    mocks.anularCobro.mockResolvedValueOnce(initial);
+    const onPagoUpdated = vi.fn();
+    render(
+      <ArregloModal
+        open
+        vehiculoId="veh-1"
+        initial={initial}
+        onClose={vi.fn()}
+        onPagoUpdated={onPagoUpdated}
+      />,
+    );
+    fireEvent.change(screen.getByPlaceholderText("123456"), { target: { value: "51000" } });
+    fireEvent.click(screen.getByTestId("arreglo-pago-badge"));
+    expect(screen.getByRole("dialog", { name: "Gestión de cobros" })).toBeInTheDocument();
+    expect(screen.queryByRole("dialog", { name: "Editar arreglo" })).not.toBeInTheDocument();
+    const cobrar = await screen.findByRole("button", { name: /Cobrar/ });
+    fireEvent.click(cobrar);
+    await waitFor(() => expect(onPagoUpdated).toHaveBeenCalledWith(pagado));
+    expect(mocks.cobrar).toHaveBeenCalledWith("arr-1", expect.objectContaining({
+      cuenta_financiera_id: "cuenta-1", monto: 10000,
+    }));
+    expect(screen.getByTestId("arreglo-pago-badge")).toHaveTextContent("Pagado");
+    expect(screen.getByPlaceholderText("123456")).toHaveValue("51000");
+
+    fireEvent.click(screen.getByTestId("arreglo-pago-badge"));
+    fireEvent.click(await screen.findByTestId("cobros-historial-toggle"));
+    fireEvent.click(await screen.findByTestId("btn-anular-cobro-op-cobro-1"));
+    await waitFor(() => expect(onPagoUpdated).toHaveBeenLastCalledWith(initial));
+    expect(mocks.anularCobro).toHaveBeenCalledWith("arr-1", "op-cobro-1");
+    fireEvent.click(screen.getByRole("button", { name: "Cancelar" }));
+    expect(screen.getByTestId("arreglo-pago-badge")).toHaveTextContent("Pago pendiente");
+    expect(screen.getByPlaceholderText("123456")).toHaveValue("51000");
+    expect(mocks.update).not.toHaveBeenCalled();
+  });
+
+  it("muestra el pago en modo lectura sin permiso de cobro", () => {
+    mocks.hasPermission.mockImplementation((permission: PermissionValue) => permission !== Permission.ArreglosCobrosRegister);
+    const initial = {
+      id: "arr-1", estado: "TERMINADO", fecha: "2026-10-13T10:00:00Z",
+      precio_final: 10000, total_cobrado: 10000, esta_pago: true,
+    } as Arreglo;
+    render(<ArregloModal open vehiculoId="veh-1" initial={initial} onClose={vi.fn()} />);
+    expect(screen.getByTestId("arreglo-pago-badge")).toHaveTextContent("Pagado");
+    expect(screen.getByTestId("arreglo-pago-badge").tagName).not.toBe("BUTTON");
+    expect(screen.queryByRole("dialog", { name: "Gestión de cobros" })).not.toBeInTheDocument();
+  });
+
 
   it("renderiza el buscador de vehículo al abrir el modal para crear arreglo sin vehiculoId", () => {
     render(

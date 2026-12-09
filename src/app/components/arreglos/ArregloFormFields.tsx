@@ -26,7 +26,7 @@ import type { CreateArregloDetalleFormularioInput } from "@/app/api/arreglos/arr
 import { useServiciosDraft } from "@/app/components/arreglos/hooks/useServiciosDraft";
 import { useRepuestosDraft } from "@/app/components/arreglos/hooks/useRepuestosDraft";
 import { useUltimoTipoEmpleado } from "@/app/components/arreglos/hooks/useUltimoTipoEmpleado";
-import { EstadoArreglo } from "@/model/types";
+import type { Arreglo, EstadoArreglo } from "@/model/types";
 import ArregloEstadoBadge from "@/app/components/arreglos/ArregloEstadoBadge";
 import ArregloPagoBadge from "@/app/components/arreglos/ArregloPagoBadge";
 import Can from "@/app/components/auth/Can";
@@ -90,6 +90,9 @@ type Props = {
   submitting: boolean;
   tallerId: string | null;
   persistedEstado?: EstadoArreglo;
+  estadoBloqueado?: boolean;
+  pago?: Pick<Arreglo, "precio_final" | "total_cobrado" | "saldo_pendiente"> | null;
+  onOpenCobro?: () => void;
   values: ArregloFormFieldsValues;
   onValuesChange: (patch: Partial<ArregloFormFieldsValues>) => void;
   onValidityChange?: (isValid: boolean) => void;
@@ -132,6 +135,9 @@ export default function ArregloFormFields({
   submitting,
   tallerId,
   persistedEstado,
+  estadoBloqueado = false,
+  pago,
+  onOpenCobro,
   values,
   onValuesChange,
   onValidityChange,
@@ -147,10 +153,7 @@ export default function ArregloFormFields({
   const isCustomTipoSelected = false;
   const blockCreateByCustomRequired = false;
 
-  const isValid = useMemo(
-    () => baseIsValid && !blockCreateByCustomRequired,
-    [baseIsValid, blockCreateByCustomRequired]
-  );
+  const isValid = isEdit || (baseIsValid && !blockCreateByCustomRequired);
 
   const {
     items: serviciosDraft,
@@ -203,7 +206,7 @@ export default function ArregloFormFields({
 
 
   const preciosIncluyenIva = values.preciosIncluyenIva !== false;
-  const showFacturableSwitch = showFacturable && values.estado !== "PRESUPUESTO";
+  const showFacturableSwitch = showFacturable && (isEdit || values.estado !== "PRESUPUESTO");
 
   const subtotalServiciosBruto = useMemo(
     () =>
@@ -421,7 +424,7 @@ export default function ArregloFormFields({
   return (
     <>
       <div css={styles.row}>
-        {!vehiculoId && (
+        {!vehiculoId && !isEdit && (
           <div style={styles.field}>
             <label style={styles.label}>
               Vehículo{" "}
@@ -438,13 +441,13 @@ export default function ArregloFormFields({
           </div>
         )}
 
-        <div style={styles.field}>
+        <div style={styles.field} title={estadoBloqueado ? "El estado está protegido por la factura del arreglo." : undefined}>
           <label style={styles.label}>Estado</label>
           <ArregloEstadoBadge
             estado={values.estado}
             variant="field"
             allowPresupuesto={!isEdit || (persistedEstado ?? values.estado) === "PRESUPUESTO"}
-            disabled={submitting}
+            disabled={submitting || estadoBloqueado}
             onStateChange={(next) => {
               onValuesChange({
                 estado: next,
@@ -463,6 +466,7 @@ export default function ArregloFormFields({
             inputMode="numeric"
             pattern="[0-9]*"
             value={values.km}
+            disabled={submitting}
             onChange={(e) =>
               onValuesChange({ km: e.target.value.replace(/\D/g, "") })
             }
@@ -478,6 +482,7 @@ export default function ArregloFormFields({
             min={0}
             max={100}
             value={values.combustible}
+            disabled={submitting}
             onChange={(e) =>
               onValuesChange({ combustible: e.target.value.replace(/\D/g, "") })
             }
@@ -488,13 +493,12 @@ export default function ArregloFormFields({
         <div css={styles.kmFechaField}>
           <label style={styles.label}>
             Fecha{" "}
-            <span aria-hidden="true" style={styles.required}>
-              *
-            </span>
+            {!isEdit && <span aria-hidden="true" style={styles.required}>*</span>}
           </label>
           <Calendar
             value={values.fecha}
             onChange={(fecha) => onValuesChange({ fecha })}
+            disabled={isEdit || submitting}
             placeholder="Seleccionar fecha..."
             dataTestId="arreglo-fecha"
           >
@@ -502,14 +506,18 @@ export default function ArregloFormFields({
               type="button"
               data-testid="arreglo-fecha"
               aria-label="Elegir fecha del arreglo"
-              style={styles.calendarTrigger}
+              disabled={isEdit || submitting}
+              style={isEdit ? { ...styles.calendarTrigger, ...styles.readOnlyCalendarTrigger } : styles.calendarTrigger}
             >
-              {values.fecha ? formatCalendarDateLabel(values.fecha) : "Seleccionar fecha..."}
+              {formatCalendarDateLabel(values.fecha, isEdit ? "Sin fecha" : "Seleccionar fecha...")}
             </button>
           </Calendar>
         </div>
         {values.estado !== "PRESUPUESTO" && (
-          <Can permission={[Permission.ArreglosCobrosRegister, Permission.ArreglosPreciosView]}>
+          <Can
+            permission={isEdit ? undefined : [Permission.ArreglosCobrosRegister, Permission.ArreglosPreciosView]}
+            anyPermissions={isEdit ? [Permission.ArreglosCobrosRegister, Permission.ArreglosPreciosView] : undefined}
+          >
             <div css={styles.pagoField}>
               <label style={styles.label}>¿Esta pago?</label>
               <div
@@ -522,7 +530,10 @@ export default function ArregloFormFields({
                 <ArregloPagoBadge
                   estado={values.estado}
                   estaPago={values.estaPago}
-                  onClick={isEdit ? undefined : () => onValuesChange({ estaPago: !values.estaPago })}
+                  totalCobrado={pago?.total_cobrado}
+                  saldoPendiente={pago?.saldo_pendiente}
+                  precioFinal={pago?.precio_final}
+                  onClick={isEdit ? onOpenCobro : () => onValuesChange({ estaPago: !values.estaPago })}
                   size="md"
                 />
               </div>
@@ -615,7 +626,7 @@ export default function ArregloFormFields({
                   checked={values.esFacturable !== false}
                   onChange={(checked) => onValuesChange({ esFacturable: checked })}
                   label="Arreglo facturable"
-                  disabled={submitting}
+                  disabled={submitting || isEdit}
                 />
                 <span style={styles.switchText}>
                   <span style={styles.switchTitle}>Arreglo facturable</span>
@@ -630,7 +641,7 @@ export default function ArregloFormFields({
                     checked={!preciosIncluyenIva}
                     onChange={(checked) => onValuesChange({ preciosIncluyenIva: !checked })}
                     label="Sumar IVA"
-                    disabled={submitting || !!preciosSinIvaBloqueo}
+                    disabled={submitting || isEdit || !!preciosSinIvaBloqueo}
                     data-testid="toggle-iva"
                   />
                   <span style={styles.switchText}>
@@ -753,6 +764,10 @@ const styles = {
     color: COLOR.TEXT.PRIMARY,
     background: COLOR.INPUT.PRIMARY.BACKGROUND,
     cursor: "pointer",
+  },
+  readOnlyCalendarTrigger: {
+    background: COLOR.BACKGROUND.SUBTLE,
+    cursor: "default",
   },
   divider: {
     height: 1,

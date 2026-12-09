@@ -1,13 +1,17 @@
 import React from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { runPendingPromises } from "@/tests/testUtils";
 import OperacionDetailPage from "./page";
 import type { Operacion } from "@/model/types";
+import type { ComprobanteRecibido } from "@/lib/comprobantesRecibidos/types";
+import { Permission, type PermissionValue } from "@/lib/permissions";
 
 const mockPush = vi.fn();
 const mockReplace = vi.fn();
 const mockGetById = vi.fn();
+const mockListByOperacion = vi.fn();
+const mockHasPermission = vi.fn();
 const mockRemove = vi.fn();
 const mockRevertirStock = vi.fn();
 const mockAnularPago = vi.fn();
@@ -29,6 +33,10 @@ vi.mock("@/clients/operacionesClient", () => ({
   },
 }));
 
+vi.mock("@/clients/comprobantesRecibidosClient", () => ({
+  comprobantesRecibidosClient: { listByOperacion: (...args: unknown[]) => mockListByOperacion(...args) },
+}));
+
 vi.mock("@/app/providers/OperacionesProvider", () => ({
   useOperaciones: () => ({
     remove: mockRemove,
@@ -47,7 +55,7 @@ vi.mock("@/app/providers/InventarioProvider", () => ({
 vi.mock("@/app/providers/TenantProvider", () => ({
   useTenant: () => ({
     talleres: [{ id: "taller-1", nombre: "Taller Central" }],
-    hasPermission: () => true,
+    hasPermission: mockHasPermission,
   }),
 }));
 
@@ -115,6 +123,8 @@ describe("OperacionDetailPage (/operaciones/[id])", () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    mockHasPermission.mockReturnValue(true);
+    mockListByOperacion.mockResolvedValue({ comprobantes: [] });
   });
 
   it("renderiza el detalle de una venta con métricas, tabla de productos e historial de pagos", async () => {
@@ -189,6 +199,69 @@ describe("OperacionDetailPage (/operaciones/[id])", () => {
     expect(await screen.findByText(/Compra #22222222/)).toBeInTheDocument();
     expect(screen.queryByTestId("operacion-cargos")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Agregar cargos" })).not.toBeInTheDocument();
+  });
+
+  it("muestra las facturas asociadas antes de los productos y abre su detalle", async () => {
+    const compra: Operacion = { ...operacionVenta, tipo: "COMPRA" };
+    const factura = {
+      id: "factura-1",
+      operacionId: compra.id,
+      operacionTipo: "COMPRA",
+      tipoDocumento: "FACTURA",
+      clase: "A",
+      numero: "00001-00000123",
+      fecha: "2026-10-21",
+      emisor: { razonSocial: "Proveedor", cuit: null, condicionIva: null, domicilio: null },
+      total: 10000,
+      createdAt: compra.created_at,
+    } satisfies Partial<ComprobanteRecibido>;
+    mockGetById.mockResolvedValue({ data: compra, error: null });
+    mockListByOperacion.mockResolvedValue({
+      comprobantes: [factura, { ...factura, id: "factura-2", numero: "00001-00000124" }],
+    });
+
+    render(<OperacionDetailPage />);
+
+    const documentos = await screen.findByRole("region", { name: "Documentos asociados" });
+    const referencias = await within(documentos).findAllByRole("link", { name: /Factura A/ });
+    expect(referencias).toHaveLength(2);
+    expect(mockListByOperacion).toHaveBeenCalledWith(compra.id);
+    expect(documentos.compareDocumentPosition(screen.getByRole("table", { name: "Productos y repuestos" })))
+      .toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    fireEvent.click(within(documentos).getByRole("link", { name: /00001-00000123/ }));
+    expect(mockPush).toHaveBeenLastCalledWith("/facturacion/recibidos/factura-1");
+    fireEvent.keyDown(within(documentos).getByRole("link", { name: /00001-00000124/ }), { key: "Enter" });
+    expect(mockPush).toHaveBeenLastCalledWith("/facturacion/recibidos/factura-2");
+  });
+
+  it("oculta los documentos asociados cuando la compra no tiene comprobantes", async () => {
+    mockGetById.mockResolvedValue({ data: { ...operacionVenta, tipo: "COMPRA" }, error: null });
+
+    render(<OperacionDetailPage />);
+    await runPendingPromises();
+
+    expect(mockListByOperacion).toHaveBeenCalled();
+    expect(screen.queryByRole("region", { name: "Documentos asociados" })).not.toBeInTheDocument();
+  });
+
+  it("omite la consulta de comprobantes si el usuario no tiene permiso de lectura", async () => {
+    mockHasPermission.mockImplementation((permission: PermissionValue) => permission !== Permission.ComprobantesRecibidosView);
+    mockGetById.mockResolvedValue({ data: { ...operacionVenta, tipo: "COMPRA" }, error: null });
+
+    render(<OperacionDetailPage />);
+    await screen.findByRole("table", { name: "Productos y repuestos" });
+
+    expect(mockListByOperacion).not.toHaveBeenCalled();
+    expect(screen.queryByRole("region", { name: "Documentos asociados" })).not.toBeInTheDocument();
+  });
+
+  it("informa el fallo de la consulta de comprobantes desde el detalle de compra", async () => {
+    mockGetById.mockResolvedValue({ data: { ...operacionVenta, tipo: "COMPRA" }, error: null });
+    mockListByOperacion.mockRejectedValue(new Error("Error de red"));
+
+    render(<OperacionDetailPage />);
+
+    expect(await screen.findByText("No se pudieron cargar los documentos asociados.")).toBeInTheDocument();
   });
 
   it("muestra el panel con las percepciones registradas", async () => {

@@ -23,6 +23,7 @@ import { useTenant } from "@/app/providers/TenantProvider";
 import { useModalMessage } from "@/app/providers/ModalMessageProvider";
 import { useToast } from "@/app/providers/ToastProvider";
 import ArregloWhatsAppModal from "@/app/components/arreglos/ArregloWhatsAppModal";
+import CobroArregloModal from "@/app/components/arreglos/CobroArregloModal";
 import type { ArregloDetalleData } from "@/app/api/arreglos/[id]/route";
 import { useInventario } from "@/app/providers/InventarioProvider";
 import { ESTADOS_ARREGLO, EstadoArreglo } from "@/model/types";
@@ -42,8 +43,10 @@ type Props = {
   open: boolean;
   vehiculoId?: number | string;
   initial?: Arreglo | null;
+  facturaEstado?: string;
   onClose: (updated?: boolean) => void;
   onSubmitSuccess?: (arreglo: Arreglo) => void;
+  onPagoUpdated?: (arreglo: Arreglo) => void;
 };
 
 export function getArregloModalFecha(initialFecha?: string): string {
@@ -90,7 +93,7 @@ export function requiresFinancialAccountForRepuestos(
   });
 }
 
-export default function ArregloModal({ open, onClose, vehiculoId, initial, onSubmitSuccess }: Props) {
+export default function ArregloModal({ open, onClose, vehiculoId, initial, facturaEstado, onSubmitSuccess, onPagoUpdated }: Props) {
   const { vehiculos, fetchAll: fetchVehiculos } = useVehiculos();
   const { create, update, fetchById } = useArreglos();
   const { loading: isLoadingCuentas, createCuenta } = useCuentasFinancieras();
@@ -126,18 +129,17 @@ export default function ArregloModal({ open, onClose, vehiculoId, initial, onSub
   const isEdit = !!initial?.id;
 
   const [estado, setEstado] = useState<EstadoArreglo>(initial?.estado ?? "SIN_INICIAR");
-  const [fecha, setFecha] = useState(getArregloModalFecha(initial?.fecha));
+  const fechaInicial = isEdit ? toDateInputFormat(initial?.fecha) : getArregloModalFecha(initial?.fecha);
+  const [fecha, setFecha] = useState(fechaInicial);
   const [km, setKm] = useState<string>(initial?.kilometraje_leido != null ? String(initial.kilometraje_leido) : "");
   const [combustible, setCombustible] = useState<string>(initial?.combustible_leido != null ? String(initial.combustible_leido) : "");
   const [observaciones, setObservaciones] = useState(initial?.observaciones ?? "");
   const [estaPago, setEstaPago] = useState<boolean>(!!initial?.esta_pago);
+  const [isCobroOpen, setIsCobroOpen] = useState(false);
+  const [pagoActualizado, setPagoActualizado] = useState<Arreglo | null>(null);
+  const estadoFiscal = facturaEstado ?? initial?.factura_electronica?.estado;
+  const estadoBloqueado = estadoFiscal === "AUTORIZADA" || estadoFiscal === "ENVIANDO" || estadoFiscal === "INCIERTA";
   const [preciosIncluyenIva, setPreciosIncluyenIva] = useState(initial?.precios_incluyen_iva ?? true);
-  const ivaBlockedByPayment = Number(initial?.total_cobrado ?? 0) > 0 || !!initial?.esta_pago;
-  const preciosSinIvaBloqueo = !canEditPrices
-    ? "Necesitás permiso para editar precios."
-    : isEdit && ivaBlockedByPayment
-      ? "No se puede cambiar mientras existan cobros vigentes."
-      : null;
   const [esFacturable, setEsFacturable] = useState<boolean>(initial?.es_facturable !== false);
   const [cuentaFinancieraId, setCuentaFinancieraId] = useState("");
   const [fechaCobro, setFechaCobro] = useState(() => toISODateAppTimeZone());
@@ -166,12 +168,13 @@ export default function ArregloModal({ open, onClose, vehiculoId, initial, onSub
   );
 
   const prevOpenRef = useRef(false);
-  const prevInitialIdRef = useRef<string | undefined>(undefined);
+  const originalArregloRef = useRef(initial);
   const prevVehiculoIdRef = useRef(vehiculoId);
 
   useEffect(() => {
     if (!open) {
       prevOpenRef.current = false;
+      setIsCobroOpen(false);
       setIsFormClosed(false);
       setIsShareModalOpen(false);
       setShareDetalle(null);
@@ -179,20 +182,21 @@ export default function ArregloModal({ open, onClose, vehiculoId, initial, onSub
     }
 
     const wasOpen = prevOpenRef.current;
-    const currentId = initial?.id;
-    const idChanged = currentId !== prevInitialIdRef.current;
+    const idChanged = initial?.id !== originalArregloRef.current?.id;
     const vehiculoChanged = vehiculoId !== prevVehiculoIdRef.current;
 
     prevOpenRef.current = true;
-    prevInitialIdRef.current = currentId;
     prevVehiculoIdRef.current = vehiculoId;
 
     if (!wasOpen || idChanged) {
+      originalArregloRef.current = initial;
       setIsFormClosed(false);
       setError(null);
       setSubmitting(false);
+      setIsCobroOpen(false);
+      setPagoActualizado(null);
       setEstado(initial?.estado ?? "SIN_INICIAR");
-      setFecha(getArregloModalFecha(initial?.fecha));
+      setFecha(fechaInicial);
       setKm(initial?.kilometraje_leido != null ? String(initial.kilometraje_leido) : "");
       setCombustible(initial?.combustible_leido != null ? String(initial.combustible_leido) : "");
       setObservaciones(initial?.observaciones ?? "");
@@ -212,30 +216,32 @@ export default function ArregloModal({ open, onClose, vehiculoId, initial, onSub
     } else if (vehiculoChanged) {
       setSelectedVehiculoId(vehiculoId ? String(vehiculoId) : "");
     }
-  }, [open, initial, vehiculoId, isEdit]);
+  }, [open, initial, vehiculoId, isEdit, fechaInicial]);
 
   const requiereCompraAutomatica = useMemo(() => {
     return requiresFinancialAccountForRepuestos(internal.repuestosDraft, inventario, isEdit);
   }, [inventario, internal.repuestosDraft, isEdit]);
 
-  const requiereCuentaFinanciera = (canCobros && estaPago) || requiereCompraAutomatica;
+  const registraCobroInicial = !isEdit && canCobros && estaPago;
+  const requiereCuentaFinanciera = registraCobroInicial || requiereCompraAutomatica;
   const isCreatingCuenta = canCreateCuenta && cuentaFinancieraId === CREATE_CUENTA_VALUE;
   const combustibleLeido = parseCombustibleLeido(combustible);
   const isCombustibleValid = !combustible.trim() || combustibleLeido !== undefined;
 
   if (!open && !isShareModalOpen) return null;
 
+  const arregloPago = pagoActualizado ?? initial;
   const fieldValues: ArregloFormFieldsValues = {
-    estado,
-    fecha,
+    estado: estadoBloqueado ? initial?.estado ?? estado : estado,
+    fecha: isEdit ? fechaInicial : fecha,
     km,
     combustible,
     observaciones,
-    estaPago,
+    estaPago: isEdit ? !!arregloPago?.esta_pago : estaPago,
     extraData,
     selectedVehiculoId,
-    esFacturable,
-    preciosIncluyenIva,
+    esFacturable: isEdit ? initial?.es_facturable !== false : esFacturable,
+    preciosIncluyenIva: isEdit ? initial?.precios_incluyen_iva ?? true : preciosIncluyenIva,
   };
 
   const handleFieldsChange = (patch: Partial<ArregloFormFieldsValues>) => {
@@ -286,11 +292,7 @@ export default function ArregloModal({ open, onClose, vehiculoId, initial, onSub
     setSubmitting(true);
     setError(null);
     try {
-      if (!isValidDate(fecha)) throw new Error("La fecha del arreglo no es válida");
-      const fechaTimestamp = toISODateTimeWithCurrentTime(fecha);
-      const fechaCobroTimestamp = isValidDate(fechaCobro)
-        ? toISODateTimeWithCurrentTime(fechaCobro)
-        : null;
+      if (!isEdit && !isValidDate(fecha)) throw new Error("La fecha del arreglo no es válida");
       let targetCuentaId = cuentaFinancieraId;
       if (requiereCuentaFinanciera && isCreatingCuenta) {
         const created = await createCuenta({
@@ -304,16 +306,19 @@ export default function ArregloModal({ open, onClose, vehiculoId, initial, onSub
 
       let response: Arreglo | null = null;
       if (isEdit && initial?.id) {
-        const payload: UpdateArregloInput = {
-          estado,
-          fecha: fechaTimestamp,
-          kilometraje_leido: Number(km) || 0,
-          combustible_leido: combustibleLeido ?? null,
-          observaciones: normalizeArregloObservaciones(observaciones, isEdit),
-          extra_data: extraData || undefined,
-          es_facturable: resolveEsFacturableForCreate(canUseBilling, esFacturable),
-        };
-        if (canEditPrices) payload.precios_incluyen_iva = preciosIncluyenIva;
+        const original = originalArregloRef.current ?? initial;
+        const payload: UpdateArregloInput = {};
+        if (!estadoBloqueado && estado !== original.estado) payload.estado = estado;
+        if (km !== String(original.kilometraje_leido ?? "")) {
+          payload.kilometraje_leido = Number(km) || 0;
+        }
+        if ((combustibleLeido ?? null) !== (original.combustible_leido ?? null)) {
+          payload.combustible_leido = combustibleLeido ?? null;
+        }
+        const observacionesNormalizadas = normalizeArregloObservaciones(observaciones, true);
+        if (observacionesNormalizadas !== normalizeArregloObservaciones(original.observaciones ?? "", true)) {
+          payload.observaciones = observacionesNormalizadas;
+        }
         response = await update(initial.id, payload);
       } else {
         if (!tallerSeleccionadoId) {
@@ -337,19 +342,21 @@ export default function ArregloModal({ open, onClose, vehiculoId, initial, onSub
           vehiculo_id: finalVehiculoId!,
           taller_id: tallerSeleccionadoId,
           estado,
-          fecha: fechaTimestamp,
+          fecha: toISODateTimeWithCurrentTime(fecha),
           kilometraje_leido: Number(km) || 0,
           combustible_leido: combustibleLeido,
           precio_final: precioFinalCalculado,
           observaciones: normalizeArregloObservaciones(observaciones, false),
-          esta_pago: canCobros ? !!estaPago : false,
+          esta_pago: registraCobroInicial,
           es_facturable: resolveEsFacturableForCreate(canUseBilling, esFacturable),
           ...(canEditPrices && !preciosIncluyenIva ? { precios_incluyen_iva: false } : {}),
           ...(requiereCuentaFinanciera ? {
             cuenta_financiera_id: targetCuentaId,
             idempotency_key: generateUuidV4(),
           } : {}),
-          ...(canCobros && estaPago && fechaCobroTimestamp ? { fecha_cobro: fechaCobroTimestamp } : {}),
+          ...(registraCobroInicial && isValidDate(fechaCobro)
+            ? { fecha_cobro: toISODateTimeWithCurrentTime(fechaCobro) }
+            : {}),
           extra_data: extraData || undefined,
           detalles,
           repuestos: internal.repuestosDraft
@@ -433,13 +440,13 @@ export default function ArregloModal({ open, onClose, vehiculoId, initial, onSub
   return (
     <>
       <Modal
-      open={open && !isFormClosed && !isShareModalOpen}
+      open={open && !isFormClosed && !isShareModalOpen && !isCobroOpen}
       title={isEdit ? "Editar arreglo" : "Crear arreglo"}
       onClose={() => onClose()}
       onSubmit={handleSubmit}
       submitText={isEdit ? "Guardar cambios" : "Crear"}
       submitting={submitting}
-      disabledSubmit={!isValid || !isCuentaValid || !isCombustibleValid || (canCobros && estaPago && !isValidDate(fechaCobro))}
+      disabledSubmit={!isValid || !isCuentaValid || !isCombustibleValid || (registraCobroInicial && !isValidDate(fechaCobro))}
       modalError={
         error
           ? {
@@ -461,10 +468,15 @@ export default function ArregloModal({ open, onClose, vehiculoId, initial, onSub
           isEdit={isEdit}
           showFacturable={canUseBilling}
           showPreciosSinIva={isEdit || canEditPrices}
-          preciosSinIvaBloqueo={preciosSinIvaBloqueo}
+          preciosSinIvaBloqueo={isEdit ? "El modo de IVA es de solo lectura en este formulario." : null}
           submitting={submitting}
           tallerId={tallerSeleccionadoId ?? null}
           persistedEstado={initial?.estado}
+          estadoBloqueado={estadoBloqueado}
+          pago={arregloPago}
+          onOpenCobro={canCobros && isEdit && initial?.estado !== "PRESUPUESTO" && !submitting
+            ? () => setIsCobroOpen(true)
+            : undefined}
           values={fieldValues}
           onValuesChange={handleFieldsChange}
           onValidityChange={(next) => setIsValid(next)}
@@ -473,10 +485,10 @@ export default function ArregloModal({ open, onClose, vehiculoId, initial, onSub
         {!isEdit && requiereCuentaFinanciera ? (
           <div style={styles.finanzasBox}>
             <div style={styles.finanzasTitle}>
-              {canCobros && estaPago ? "Cobro del arreglo" : "Compra automática de repuestos"}
+              {registraCobroInicial ? "Cobro del arreglo" : "Compra automática de repuestos"}
             </div>
             <div style={styles.finanzasHelp}>
-              {canCobros && estaPago
+              {registraCobroInicial
                 ? "Seleccioná la cuenta y la fecha que se usarán para registrar el ingreso."
                 : "Este arreglo requiere una compra de repuestos; seleccioná la cuenta para registrar ese egreso."}
             </div>
@@ -492,7 +504,7 @@ export default function ArregloModal({ open, onClose, vehiculoId, initial, onSub
                   dataTestId="arreglo-cuenta-financiera"
                 />
               </label>
-              {estaPago ? (
+              {registraCobroInicial ? (
                 <Can permission={Permission.ArreglosCobrosRegister}>
                   <label style={styles.finanzasField}>
                     Fecha de cobro
@@ -523,6 +535,17 @@ export default function ArregloModal({ open, onClose, vehiculoId, initial, onSub
         ) : null}
       </div>
       </Modal>
+      {isCobroOpen && initial?.id && (
+        <CobroArregloModal
+          open
+          arregloId={initial.id}
+          onClose={() => setIsCobroOpen(false)}
+          onPaid={(updated) => {
+            setPagoActualizado(updated);
+            onPagoUpdated?.(updated);
+          }}
+        />
+      )}
       <ArregloWhatsAppModal
         open={isShareModalOpen}
         onClose={() => {

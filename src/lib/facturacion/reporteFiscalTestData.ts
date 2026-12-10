@@ -2,7 +2,7 @@ import type { FiscalHeader, FiscalLine } from "@/app/api/facturas/export/factura
 import type { FiscalScope } from "./reporteFiscal";
 
 /** Entirely synthetic identities, shared by fiscal tests and artifact verification. */
-export const fiscalTestFilters: FiscalScope = { format: "csv", desde: "2026-10-01", hasta: "2026-10-31", ambiente: "PRODUCCION" };
+export const fiscalTestFilters: FiscalScope = { format: "csv", desde: "2026-10-01", hasta: "2026-10-31", estado: "AUTORIZADA", ambiente: "PRODUCCION" };
 export const fiscalTestCorte = "2026-11-02T18:00:00.000Z";
 export const fiscalTestId = (id: number) => `00000000-0000-4000-8000-${String(id).padStart(12, "0")}`;
 export function fiscalTestHeader(overrides: Partial<FiscalHeader> = {}): FiscalHeader {

@@ -103,7 +103,6 @@ export default function RepuestoEditableFields({
                 descuento={Number(descuento) || 0}
                 onDescuentoChange={(d) => onDescuentoChange?.(String(d))}
                 disabled={!canInteract}
-                compact
               />
             </div>
           </Can>

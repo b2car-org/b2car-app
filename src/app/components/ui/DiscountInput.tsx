@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { COLOR } from "@/theme/theme";
 import NumberInput from "./NumberInput";
 
@@ -15,8 +15,11 @@ type Props = {
   dataTestId?: string;
   style?: React.CSSProperties;
   inputStyle?: React.CSSProperties;
-  compact?: boolean;
 };
+
+function amountFromPercent(subtotal: number, percent: number) {
+  return subtotal > 0 ? Math.round(subtotal * (percent / 100) * 100) / 100 : 0;
+}
 
 export default function DiscountInput({
   subtotal,
@@ -27,19 +30,15 @@ export default function DiscountInput({
   dataTestId,
   style,
   inputStyle,
-  compact = false,
 }: Props) {
   const [mode, setMode] = useState<DiscountMode>("amount");
   const [percentVal, setPercentVal] = useState<number>(0);
+  const previousSubtotal = useRef(subtotal);
 
   const handlePercentChange = (pct: number) => {
     const porcentajeAjustado = Math.max(0, Math.min(100, pct));
     setPercentVal(porcentajeAjustado);
-    const calculatedAmount =
-      subtotal > 0
-        ? Math.round(subtotal * (porcentajeAjustado / 100) * 100) / 100
-        : 0;
-    onDescuentoChange(calculatedAmount);
+    onDescuentoChange(amountFromPercent(subtotal, porcentajeAjustado));
   };
 
   const handleAmountChange = (amt: number) => {
@@ -49,10 +48,12 @@ export default function DiscountInput({
   };
 
   useEffect(() => {
+    if (Object.is(previousSubtotal.current, subtotal)) return;
+    previousSubtotal.current = subtotal;
     if (mode === "percent") {
-      handlePercentChange(percentVal);
+      onDescuentoChange(amountFromPercent(subtotal, percentVal));
     }
-  }, [subtotal]);
+  }, [mode, onDescuentoChange, percentVal, subtotal]);
 
   const handleSelectMode = (newMode: DiscountMode) => {
     if (disabled) return;

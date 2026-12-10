@@ -114,7 +114,6 @@ export default function ServicioEditableFields({
               descuento={draft.descuento || 0}
               onDescuentoChange={(val) => onDraftChange({ descuento: val })}
               disabled={!canInteract}
-              compact
             />
           </div>
         </Can>

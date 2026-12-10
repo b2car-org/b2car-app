@@ -20,7 +20,6 @@ import {
     toggleComparisonRow,
     visibilityBlocker,
     type ComparisonPeriodDef,
-    type ComparisonState,
 } from "@/lib/dashboard/comparison";
 import { buildPeriodOptions, periodKey, type PeriodOption } from "@/lib/dashboard/periods";
 import { MAX_PERIODO_DIAS } from "@/lib/dashboard/range";
@@ -196,19 +195,19 @@ export function useDashboardControls() {
 
     const toggleComparisonOpen = useCallback(() => {
         setComparison((prev) => ({ ...prev, open: !prev.open }));
-    }, []);
+    }, [setComparison]);
 
     const toggleRowVisibility = useCallback((rowId: string) => {
         setComparison((prev) => toggleComparisonRow(prev, rowId));
-    }, []);
+    }, [setComparison]);
 
     const removeRow = useCallback((rowId: string) => {
         setComparison((prev) => removeComparisonRow(prev, rowId));
-    }, []);
+    }, [setComparison]);
 
     const moveRow = useCallback((rowId: string, toIndex: number) => {
         setComparison((prev) => moveComparisonRow(prev, rowId, toIndex));
-    }, []);
+    }, [setComparison]);
 
     const addPeriod = useCallback(
         (def: ComparisonPeriodDef): AddPeriodResult => {
@@ -223,7 +222,7 @@ export function useDashboardControls() {
             setComparison((prev) => addComparisonRow(prev, def, createComparisonRowId()));
             return { ok: true };
         },
-        [comparison, period],
+        [comparison, period, setComparison],
     );
 
     const retryRow = useCallback(

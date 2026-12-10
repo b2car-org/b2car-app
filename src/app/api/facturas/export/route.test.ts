@@ -46,7 +46,17 @@ describe("descarga fiscal autorizada", () => {
     expect(mocks.read).toHaveBeenCalledWith(expect.anything(), "tenant-a", expect.objectContaining({ desde: "2026-10-01", hasta: "2026-10-31" }), expect.any(String));
     expect(await response.text()).toContain("121.00"); expect(mocks.general).not.toHaveBeenCalled();
   });
-  it.each(["&tenantId=tenant-b", "&search=otro", "&estado=RECHAZADA", "&desde=2026-01-01", "&ambiente=PRODUCCION", "&ambiente=HOMOLOGACION"])("rechaza alcance incompatible o duplicado: %s", async extra => {
+  it("propaga estado y CUIT receptor y marca el CSV de comprobantes sin autorización", async () => {
+    mocks.read.mockResolvedValueOnce({ data: {
+      headers: [fiscalTestHeader({ autorizada_at: null, cae: null, cae_vencimiento: null, numero_comprobante: null })],
+      lines: [fiscalTestLine()], associated: [],
+    }, error: null });
+    const response = await GET(fiscalUrl("&estado=RECHAZADA&cuitReceptor=20123456789"));
+    expect(response.status).toBe(200);
+    expect(mocks.read).toHaveBeenCalledWith(expect.anything(), "tenant-a", expect.objectContaining({ estado: "RECHAZADA", cuitReceptor: "20123456789" }), expect.any(String));
+    expect(await response.text()).toContain("Estado ARCA: Rechazada (sin autorización)");
+  });
+  it.each(["&tenantId=tenant-b", "&search=otro", "&estado=OTRO", "&desde=2026-01-01", "&ambiente=PRODUCCION", "&ambiente=HOMOLOGACION"])("rechaza alcance incompatible o duplicado: %s", async extra => {
     expect((await GET(fiscalUrl(extra))).status).toBe(422); expect(mocks.read).not.toHaveBeenCalled();
   });
   it("rechaza modalidad y formato desconocidos", async () => {
@@ -54,10 +64,11 @@ describe("descarga fiscal autorizada", () => {
     expect((await GET(new Request(fiscalUrl().url.replace("format=csv", "format=pdf")))).status).toBe(422);
   });
   it("XLSX contiene resumen y detalle y MIME correcto", async () => {
-    const response = await GET(new Request(fiscalUrl().url.replace("format=csv", "format=xlsx")));
+    const response = await GET(new Request(fiscalUrl("&estado=AUTORIZADA&cuitReceptor=20123456789").url.replace("format=csv", "format=xlsx")));
     expect(response.status).toBe(200); expect(response.headers.get("Content-Type")).toBe("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
     const workbook = new ExcelJS.Workbook(); await workbook.xlsx.load(await response.arrayBuffer());
     expect(workbook.worksheets.map(s => s.name)).toEqual(["Resumen", "Comprobantes", "Detalle de conceptos"]);
+    expect(workbook.getWorksheet("Resumen")?.getCell("B3").text).toContain("Estado fiscal: Autorizada; CUIT receptor: 20123456789");
   });
   it.each(["HOMOLOGACION", "PRODUCCION"] as const)("resuelve %s desde el servidor", async ambiente => {
     vi.stubEnv("ARCA_AMBIENTE", ambiente);

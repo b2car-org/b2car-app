@@ -38,7 +38,6 @@ function ProductosPageContent() {
     isLoading,
     isLoadingMore = false,
     hasMore = false,
-    pagination,
     stats: serverStats,
     loadProductos,
     fetchProductos,
@@ -101,7 +100,6 @@ function ProductosPageContent() {
   ]);
 
   const displayStats = serverStats ?? { total: 0, criticos: 0, bajos: 0, altos: 0, normales: 0 };
-  const totalProductos = pagination ? pagination.total : productos.length;
 
   return (
     <div>

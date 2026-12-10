@@ -72,6 +72,9 @@ describe("ReporteFiscalModal", () => {
 
     // Modo ventas inicial: muestra campos de ventas y no los de compras
     expect(screen.getByTestId("reporte-fiscal-documento")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Estado fiscal" })).toHaveTextContent("Autorizada");
+    expect(screen.getByRole("textbox", { name: "CUIT receptor (opcional)" })).toBeInTheDocument();
+    expect(screen.queryByRole("textbox", { name: /CUIT emisor/ })).not.toBeInTheDocument();
     expect(screen.queryByTestId("reporte-fiscal-operacion")).not.toBeInTheDocument();
 
     // Cambio a compras: intercambia los campos del formulario
@@ -100,6 +103,8 @@ describe("ReporteFiscalModal", () => {
     render(<ReporteFiscalModal onClose={onCloseMock} />);
 
     selectDropdown("reporte-fiscal-documento", "NOTA_CREDITO");
+    selectDropdown("reporte-fiscal-estado", "RECHAZADA");
+    fireEvent.change(screen.getByRole("textbox", { name: "CUIT receptor (opcional)" }), { target: { value: "20-12345678-9" } });
     selectDropdown("reporte-fiscal-formato", "csv");
     submitForm();
 
@@ -110,6 +115,9 @@ describe("ReporteFiscalModal", () => {
 
     expect(requestUrl).toMatch(/^\/api\/facturas\/export\?/);
     expect(params.get("documentoTipo")).toBe("NOTA_CREDITO");
+    expect(params.get("estado")).toBe("RECHAZADA");
+    expect(params.get("cuitReceptor")).toBe("20123456789");
+    expect(params.has("cuitEmisor")).toBe(false);
     expect(params.get("format")).toBe("csv");
     expect(getDownload()?.filename).toBe("reporte-fiscal-ventas-2026-10-01_2026-10-31.csv");
   });
@@ -120,6 +128,7 @@ describe("ReporteFiscalModal", () => {
 
     fireEvent.click(screen.getByTestId("reporte-fiscal-tipo-compras"));
     selectDropdown("reporte-fiscal-operacion", "COMPRA");
+    fireEvent.change(screen.getByRole("textbox", { name: "CUIT del proveedor (opcional)" }), { target: { value: "30123456789" } });
     submitForm();
 
     await waitFor(() => expect(onCloseMock).toHaveBeenCalledTimes(1));
@@ -129,6 +138,9 @@ describe("ReporteFiscalModal", () => {
 
     expect(requestUrl).toMatch(/^\/api\/comprobantes-recibidos\/export\?/);
     expect(params.get("tipoOperacion")).toBe("COMPRA");
+    expect(params.get("cuitEmisor")).toBe("30123456789");
+    expect(params.has("estado")).toBe(false);
+    expect(params.has("cuitReceptor")).toBe(false);
     expect(getDownload()?.filename).toBe("reporte-fiscal-compras-2026-10-01_2026-10-31.xlsx");
   });
 

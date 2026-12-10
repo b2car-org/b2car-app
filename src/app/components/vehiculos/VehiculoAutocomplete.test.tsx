@@ -109,6 +109,22 @@ describe("VehiculoAutocomplete", () => {
     });
   });
 
+  it("mantiene el debounce al escribir con un cliente seleccionado", async () => {
+    render(<VehiculoAutocomplete value="" onChange={vi.fn()} clienteId="c1" />);
+    await waitFor(() => expect(mocks.searchVehiculos).toHaveBeenCalledTimes(1));
+    mocks.searchVehiculos.mockClear();
+
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "Focus" } });
+    expect(mocks.searchVehiculos).not.toHaveBeenCalled();
+
+    await waitFor(() => {
+      expect(mocks.searchVehiculos).toHaveBeenCalledExactlyOnceWith("Focus", {
+        clienteId: "c1",
+        limit: 25,
+      });
+    });
+  });
+
   it("llama a onChange con el id y el objeto del vehiculo seleccionado", async () => {
     const handleChange = vi.fn();
     render(

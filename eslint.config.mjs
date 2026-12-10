@@ -15,10 +15,12 @@ const eslintConfig = [
     ignores: [
       "node_modules/**",
       ".next/**",
+      ".codex-work/**",
+      ".delta/worktrees/**",
       "supabase/.temp/**",
       "out/**",
       "build/**",
-      "next-env.d.ts",
+      "**/next-env.d.ts",
       "scripts/**",
     ],
   },

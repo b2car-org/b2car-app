@@ -50,7 +50,7 @@ async function crearEscenarioSaldos() {
 
 describe("Integration: Listado y filtros genéricos de clientes (rpc_clientes_listar)", () => {
   it("filtra correctamente por saldo PENDIENTE", async () => {
-    const { conDeuda, alDia, aFavor } = await crearEscenarioSaldos();
+    const { alDia } = await crearEscenarioSaldos();
 
     const res = await clienteService.getClientes(testClient, {
       saldo: "PENDIENTE",
@@ -63,7 +63,7 @@ describe("Integration: Listado y filtros genéricos de clientes (rpc_clientes_li
   });
 
   it("filtra correctamente por saldo AL_DIA", async () => {
-    const { conDeuda, alDia, aFavor } = await crearEscenarioSaldos();
+    const { alDia } = await crearEscenarioSaldos();
 
     const res = await clienteService.getClientes(testClient, {
       saldo: "AL_DIA",

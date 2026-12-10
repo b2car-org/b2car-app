@@ -466,7 +466,6 @@ export default function OperacionLineaEditor({
             disabled={disabled}
             dataTestId={`operaciones-line-${index}-descuento`}
             ariaLabel="Descuento"
-            compact
             style={{ height: 44 }}
           />
         </div>

@@ -1,5 +1,7 @@
 import { parseCalendarDate } from "@/lib/fechas";
-import type { DocumentoFiscalClase, FacturaClase, FacturaOrigenTipo, FacturacionAmbiente } from "./types";
+import { FACTURA_ESTADO_LABEL, type DocumentoFiscalClase, type FacturaClase, type FacturaElectronicaEstado, type FacturaOrigenTipo, type FacturacionAmbiente } from "./types";
+
+export const DEFAULT_FISCAL_ESTADO = "AUTORIZADA";
 
 export type FiscalFilters = {
   format: "csv" | "xlsx";
@@ -7,6 +9,8 @@ export type FiscalFilters = {
   hasta: string;
   documentoTipo?: DocumentoFiscalClase;
   origenTipo?: FacturaOrigenTipo;
+  estado: FacturaElectronicaEstado;
+  cuitReceptor?: string;
   cuitEmisor?: string;
 };
 
@@ -17,7 +21,7 @@ export class FiscalQueryError extends Error {}
 
 /** Only an explicit fiscal request is validated here; the general export keeps its contract. */
 export function parseFiscalFilters(params: URLSearchParams): FiscalFilters {
-  const allowed = new Set(["reporte", "format", "desde", "hasta", "documentoTipo", "origenTipo", "cuitEmisor"]);
+  const allowed = new Set(["reporte", "format", "desde", "hasta", "documentoTipo", "origenTipo", "estado", "cuitReceptor", "cuitEmisor"]);
   for (const key of params.keys()) {
     if (!allowed.has(key)) throw new FiscalQueryError(`Filtro incompatible con el reporte fiscal: ${key}`);
     if (params.getAll(key).length !== 1) throw new FiscalQueryError(`Filtro repetido: ${key}`);
@@ -31,11 +35,21 @@ export function parseFiscalFilters(params: URLSearchParams): FiscalFilters {
   if (desde > hasta) throw new FiscalQueryError("La fecha desde debe ser anterior o igual a la fecha hasta");
   const documentoTipo = params.get("documentoTipo") || undefined;
   const origenTipo = params.get("origenTipo") || undefined;
+  const estado = params.get("estado") || DEFAULT_FISCAL_ESTADO;
+  const cuitReceptor = params.get("cuitReceptor") || undefined;
   const cuitEmisor = params.get("cuitEmisor") || undefined;
   if (documentoTipo && !["FACTURA", "NOTA_CREDITO", "NOTA_DEBITO"].includes(documentoTipo)) throw new FiscalQueryError("Tipo de documento desconocido");
   if (origenTipo && !["ARREGLO", "VENTA"].includes(origenTipo)) throw new FiscalQueryError("Origen desconocido");
+  if (!Object.hasOwn(FACTURA_ESTADO_LABEL, estado)) throw new FiscalQueryError("Estado de factura desconocido");
+  if (cuitReceptor && !/^\d{11}$/.test(cuitReceptor)) throw new FiscalQueryError("El CUIT receptor debe contener 11 dígitos");
   if (cuitEmisor && !/^\d{11}$/.test(cuitEmisor)) throw new FiscalQueryError("El CUIT emisor debe contener 11 dígitos");
-  return { format, desde, hasta, documentoTipo: documentoTipo as DocumentoFiscalClase | undefined, origenTipo: origenTipo as FacturaOrigenTipo | undefined, cuitEmisor };
+  return {
+    format, desde, hasta,
+    documentoTipo: documentoTipo as DocumentoFiscalClase | undefined,
+    origenTipo: origenTipo as FacturaOrigenTipo | undefined,
+    estado: estado as FacturaElectronicaEstado,
+    cuitReceptor, cuitEmisor,
+  };
 }
 
 export const FISCAL_MONEY_KEYS = [

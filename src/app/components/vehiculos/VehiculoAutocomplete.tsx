@@ -43,6 +43,7 @@ export default function VehiculoAutocomplete({
   const [isSearching, setIsSearching] = useState(false);
   const searchTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const searchRequestIdRef = useRef(0);
+  const searchTermRef = useRef("");
   const [searchTerm, setSearchTerm] = useState("");
 
   const isVehiculoValue = Boolean(value);
@@ -113,6 +114,7 @@ export default function VehiculoAutocomplete({
 
   const handleSearchChange = useCallback(
     (term: string) => {
+      searchTermRef.current = term;
       setSearchTerm(term);
       cancelPendingSearch();
 
@@ -139,7 +141,7 @@ export default function VehiculoAutocomplete({
     setIsSearching(false);
 
     if (clienteId) {
-      void executeSearch(searchTerm.trim(), clienteId);
+      void executeSearch(searchTermRef.current.trim(), clienteId);
     }
   }, [clienteId, cancelPendingSearch, executeSearch]);
 

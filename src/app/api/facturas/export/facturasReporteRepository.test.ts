@@ -38,6 +38,7 @@ function database(
           if (key === "facturas_electronicas.tenant_id") return headers.some(h => h.id === row.factura_id && h.tenant_id === value);
           if (key === "operaciones.tenant_id") return row.tenant_id === value;
           if (key === "emisor_snapshot->>cuit") return (row.emisor_snapshot as { cuit: string }).cuit === value;
+          if (key === "receptor_snapshot->>numeroDocumento") return String((row.receptor_snapshot as { numeroDocumento?: string | number }).numeroDocumento) === value;
           return (row[key] ?? (key === "estado" ? "AUTORIZADA" : key === "ambiente" ? "PRODUCCION" : undefined)) === value;
         }));
         data = data.filter(row => Object.entries(q.lists).every(([key, values]) => values.includes(row[key])));
@@ -101,6 +102,25 @@ describe("repositorio fiscal", () => {
     expect(result.data?.headers).toEqual([good]);
     expect(db.queries[0].or[0]).toContain("and(autorizada_at.is.null,created_at.lte.");
     expect(db.queries[0].eq).toMatchObject({ documento_tipo: "NOTA_CREDITO", origen_tipo: "VENTA", "emisor_snapshot->>cuit": "20111111112" });
+  });
+  it("filtra por estado y documento del receptor histórico, con corte por creación para los rechazados", async () => {
+    const cuitReceptor = "20123456789";
+    const rejected = {
+      ...fiscalTestHeader({ autorizada_at: null, receptor_snapshot: { numeroDocumento: Number(cuitReceptor) } }),
+      estado: "RECHAZADA",
+    };
+    const db = database([
+      rejected,
+      { ...rejected, id: fiscalTestId(2), estado: "AUTORIZADA" },
+      { ...rejected, id: fiscalTestId(3), receptor_snapshot: { numeroDocumento: "20987654321" } },
+      { ...rejected, id: fiscalTestId(4), created_at: "2026-11-03T00:00:00Z" },
+      { ...rejected, id: fiscalTestId(5), ambiente: "HOMOLOGACION" },
+    ]);
+    const result = await facturasReporteRepository.read(db.client, "tenant-a", { ...fiscalTestFilters, estado: "RECHAZADA", cuitReceptor }, fiscalTestCorte);
+    expect(result.error).toBeNull();
+    expect(result.data?.headers).toEqual([rejected]);
+    expect(db.queries[0].eq).toMatchObject({ estado: "RECHAZADA", "receptor_snapshot->>numeroDocumento": cuitReceptor });
+    expect(db.queries[0].lte.created_at).toBe(fiscalTestCorte);
   });
   it("pagina más de 1000 líneas de una factura, referencias fuera de período y aísla tenants", async () => {
     const original = fiscalTestHeader({ id: fiscalTestId(2), fecha_comprobante: "2026-09-15" });

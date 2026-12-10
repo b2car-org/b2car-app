@@ -63,7 +63,6 @@ describe("ArregloFormFields permissions", () => {
       >
         <ArregloFormFields
           vehiculoId="veh-1"
-          vehiculoOptions={[]}
           isEdit={false}
           showFacturable={true}
           submitting={false}
@@ -85,7 +84,6 @@ describe("ArregloFormFields permissions", () => {
       >
         <ArregloFormFields
           vehiculoId="veh-1"
-          vehiculoOptions={[]}
           isEdit={false}
           showFacturable={false}
           submitting={false}
@@ -108,7 +106,6 @@ describe("ArregloFormFields switches", () => {
       <TenantTestProvider hasPermission={mockHasPermission(UserRole.Admin)}>
         <ArregloFormFields
           vehiculoId="veh-1"
-          vehiculoOptions={[]}
           isEdit={false}
           showFacturable={true}
           showPreciosSinIva={true}
@@ -161,7 +158,6 @@ describe("ArregloFormFields selector de estado", () => {
       <TenantTestProvider hasPermission={mockHasPermission(UserRole.Admin)}>
         <ArregloFormFields
           vehiculoId="veh-1"
-          vehiculoOptions={[]}
           isEdit={false}
           showFacturable={true}
           submitting={false}
@@ -190,7 +186,6 @@ describe("ArregloFormFields selector de estado", () => {
       <TenantTestProvider hasPermission={mockHasPermission(UserRole.Admin)}>
         <ArregloFormFields
           vehiculoId="veh-1"
-          vehiculoOptions={[]}
           isEdit={false}
           showFacturable={true}
           submitting={false}
@@ -215,7 +210,6 @@ describe("ArregloFormFields selector de estado", () => {
       <TenantTestProvider hasPermission={mockHasPermission(UserRole.Admin)}>
         <ArregloFormFields
           vehiculoId="veh-1"
-          vehiculoOptions={[]}
           isEdit={true}
           persistedEstado="EN_PROGRESO"
           showFacturable={true}
@@ -284,7 +278,6 @@ describe("ArregloFormFields selector de estado", () => {
         <TenantTestProvider hasPermission={mockHasPermission(UserRole.Admin)}>
           <ArregloFormFields
             vehiculoId="veh-1"
-            vehiculoOptions={[]}
             isEdit={false}
             showFacturable={true}
             submitting={false}
@@ -337,7 +330,6 @@ describe("ArregloFormFields selector de estado", () => {
         <TenantTestProvider hasPermission={mockHasPermission(UserRole.Admin)}>
           <ArregloFormFields
             vehiculoId="veh-1"
-            vehiculoOptions={[]}
             isEdit={false}
             showFacturable={true}
             submitting={false}

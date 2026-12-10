@@ -76,16 +76,26 @@ describe("DiscountInput", () => {
     fireEvent.change(percentInput, { target: { value: "20" } });
     expect(onDescuentoChange).toHaveBeenCalledWith(200);
 
+    const updatedOnDescuentoChange = vi.fn();
+    rerender(
+      <DiscountInput
+        subtotal={1000}
+        descuento={200}
+        onDescuentoChange={updatedOnDescuentoChange}
+      />
+    );
+    expect(updatedOnDescuentoChange).not.toHaveBeenCalled();
+
     rerender(
       <DiscountInput
         subtotal={2000}
         descuento={200}
-        onDescuentoChange={onDescuentoChange}
+        onDescuentoChange={updatedOnDescuentoChange}
       />
     );
 
     expect((percentInput as HTMLInputElement).value).toBe("20");
-    expect(onDescuentoChange).toHaveBeenCalledWith(400);
+    expect(updatedOnDescuentoChange).toHaveBeenCalledExactlyOnceWith(400);
   });
 
   it("restringe el monto al subtotal", () => {

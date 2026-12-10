@@ -150,6 +150,7 @@ function buildInvoiceRow(document: ComprasFiscalDocumento, columns: ComprasFisca
     documentoTipo: document.receptor.cuit ? "CUIT" : "",
     documentoNumero: document.receptor.cuit ?? "",
     condicionIva: conditionLabel(document.receptor.condicionIva),
+    jurisdiccion: "",
     ...amounts,
     moneda: "ARS",
     origen: document.operacionTipo === "COMPRA" ? "Compra" : "Gasto",

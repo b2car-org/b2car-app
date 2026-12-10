@@ -2,7 +2,9 @@
 
 `reporteFiscal.ts` define el orden único de las 25 columnas de CSV y XLSX, incluso sin resultados. Los importes se conservan como centavos enteros seguros hasta serializar; `null` es desconocido y se exporta vacío. Cero significa un dato conocido o no aplicable. No se consultan pagos, stock, productos actuales ni fichas actuales de clientes.
 
-El servicio construye `FiscalScope` con los filtros validados y el ambiente resuelto una sola vez mediante `getFacturacionAmbiente()` en el servidor: `ARCA_AMBIENTE=PRODUCCION` selecciona producción y cualquier otro valor o ausencia selecciona homologación. El repositorio filtra ese ambiente; el resumen XLSX no lo expone. `ambiente` no es un filtro aceptado en la solicitud fiscal ni se hereda del listado. Los formatos comparten 24 columnas y no mezclan ambientes. El resumen conserva período, filtros, conteos y subtotales; omite tenant, alcance, moneda, generación/corte, el listado de emisores históricos y el criterio de sumas.
+El servicio construye `FiscalScope` con los filtros validados y el ambiente resuelto una sola vez mediante `getFacturacionAmbiente()` en el servidor: `ARCA_AMBIENTE=PRODUCCION` selecciona producción y cualquier otro valor o ausencia selecciona homologación. El repositorio filtra ese ambiente; el resumen XLSX no lo expone. `ambiente` no es un filtro aceptado en la solicitud fiscal ni se hereda del listado. El resumen conserva período, filtros, conteos y subtotales; omite tenant, alcance, moneda, generación/corte, el listado de emisores históricos y el criterio de sumas.
+
+El formulario de ventas permite elegir un `estado` y buscar por `cuitReceptor`. El estado predeterminado es `AUTORIZADA`. El filtro de receptor compara los 11 dígitos con `receptor_snapshot.numeroDocumento`. Para los demás estados se usa la fecha de creación como corte de lectura y se identifica el estado en Observaciones. El resumen XLSX registra ambos filtros. La API conserva `cuitEmisor` para solicitudes existentes.
 
 | Columnas | Fuente histórica | Ausencia |
 | --- | --- | --- |

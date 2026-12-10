@@ -22,14 +22,21 @@ describe("contrato fiscal", () => {
     });
     expect(parseFiscalFilters(new URLSearchParams("reporte=fiscal&format=xlsx&desde=2024-02-29&hasta=2024-02-29")).format).toBe("xlsx");
   });
+  it("usa Autorizada por defecto y acepta un estado y CUIT receptor exactos", () => {
+    expect(parseFiscalFilters(params()).estado).toBe("AUTORIZADA");
+    expect(parseFiscalFilters(params("&estado=RECHAZADA&cuitReceptor=20123456789"))).toMatchObject({
+      estado: "RECHAZADA", cuitReceptor: "20123456789",
+    });
+  });
   it.each([
     ["desde", ""], ["hasta", "2026-02-29"], ["desde", "2026-11-01"], ["desde", "2026-04-31"],
     ["format", "pdf"], ["reporte", "otro"], ["documentoTipo", "REMITO"], ["origenTipo", "COMPRA"], ["cuitEmisor", "20-12345678-9"],
+    ["estado", "OTRO"], ["estado", "constructor"], ["cuitReceptor", "1234"],
   ])("rechaza %s=%s", (key, value) => {
     const query = params(); query.set(key, value);
     expect(() => parseFiscalFilters(query)).toThrow();
   });
-  it.each(["search", "estado", "ambiente", "page", "pageSize", "clase", "factura", "tenantId"])("rechaza filtro operativo %s incluso vacío", key => {
+  it.each(["search", "ambiente", "page", "pageSize", "clase", "factura", "tenantId"])("rechaza filtro operativo %s incluso vacío", key => {
     expect(() => parseFiscalFilters(params(`&${key}=`))).toThrow(/incompatible/);
   });
   it("rechaza parámetros duplicados", () => expect(() => parseFiscalFilters(params("&format=xlsx"))).toThrow(/repetido/));

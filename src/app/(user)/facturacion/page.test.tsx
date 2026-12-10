@@ -73,11 +73,10 @@ describe("DocumentacionPage", () => {
     expect(screen.getByText("Factura C")).toBeInTheDocument();
     expect(screen.getByText("2 documentos")).toBeInTheDocument();
     expect(lastQuery().get("tipo")).toBeNull();
-    expect(screen.getByRole("link", { name: /CSV/ })).toBeInTheDocument();
     expect(screen.getByTestId("documentos-nuevo-remito")).toBeInTheDocument();
   });
 
-  it("al elegir Remitos filtra el listado, muestra sus filtros y oculta la exportación fiscal", async () => {
+  it("al elegir Remitos filtra el listado y muestra sus filtros", async () => {
     responder([]);
     renderPage();
     await screen.findByText("No hay documentos para estos filtros");
@@ -87,7 +86,6 @@ describe("DocumentacionPage", () => {
     await waitFor(() => expect(lastQuery().get("tipo")).toBe("REMITO"));
     expect(navigation.replace).toHaveBeenCalledWith("/facturacion?tipo=REMITO", { scroll: false });
     expect(screen.getByTestId("documentos-filtros-remitos")).toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: /CSV/ })).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Remito R" }));
     await waitFor(() => expect(lastQuery().get("clase")).toBe("R"));
@@ -117,18 +115,17 @@ describe("DocumentacionPage", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("El listado muestra hasta 1000 documentos.");
   });
 
-  it("abre reporte con filtros propios y mantiene descargas generales", async () => {
+  it("ofrece el reporte con filtros propios y sin descargas directas", async () => {
     navigation.search = "tipo=NOTA_CREDITO";
     responder([]); renderPage();
     await screen.findByText("No hay documentos para estos filtros");
-    const csv = screen.getByRole("link", { name: /CSV/ });
-    expect(csv.getAttribute("href")).toContain("documentoTipo=NOTA_CREDITO");
-    expect(csv.getAttribute("href")).not.toContain("reporte=fiscal");
+    expect(screen.queryByRole("link", { name: /^(CSV|Excel)$/ })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Reporte fiscal" }));
     expect(await screen.findByRole("heading", { name: "Reporte fiscal de ventas" })).toBeInTheDocument();
     expect(screen.getByLabelText("Documento del reporte")).toHaveValue("");
     expect(screen.getByLabelText("Origen del reporte")).toHaveValue("");
-    expect(screen.getByLabelText("CUIT emisor (opcional)")).toHaveValue("");
+    expect(screen.getByLabelText("CUIT receptor (opcional)")).toHaveValue("");
+    expect(screen.getByRole("button", { name: "Estado fiscal" })).toHaveTextContent("Autorizada");
   });
 
   it("oculta reporte en remitos y sin permiso de consulta fiscal", async () => {

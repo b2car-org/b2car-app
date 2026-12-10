@@ -1,9 +1,6 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import Autocomplete, {
-  type AutocompleteOption,
-} from "@/app/components/ui/Autocomplete";
 import VehiculoAutocomplete from "@/app/components/vehiculos/VehiculoAutocomplete";
 import Calendar from "@/app/components/ui/Calendar";
 import { BREAKPOINTS, COLOR, REQUIRED_ICON_COLOR } from "@/theme/theme";
@@ -81,7 +78,6 @@ export type ArregloFormFieldsInternal = {
 
 type Props = {
   vehiculoId?: number | string;
-  vehiculoOptions?: AutocompleteOption[];
   isEdit: boolean;
   showFacturable: boolean;
   showPreciosSinIva?: boolean;
@@ -126,7 +122,6 @@ export function shouldBlockCreateByCustomRequired(params: {
 
 export default function ArregloFormFields({
   vehiculoId,
-  vehiculoOptions,
   isEdit,
   showFacturable,
   showPreciosSinIva = false,

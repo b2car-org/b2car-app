@@ -1,6 +1,6 @@
 import type { FiscalHeader, FiscalLine, FiscalSource } from "@/app/api/facturas/export/facturasReporteRepository";
 import { parseCalendarDate } from "@/lib/fechas";
-import { CONDICIONES_IVA_RECEPTOR, TIPOS_DOCUMENTO_FISCAL, comprobanteLabel } from "./types";
+import { CONDICIONES_IVA_RECEPTOR, FACTURA_ESTADO_LABEL, TIPOS_DOCUMENTO_FISCAL, comprobanteLabel } from "./types";
 import { FISCAL_MONEY_KEYS, type FiscalAmounts, type FiscalLineRow, type FiscalScope, type FiscalReport, type FiscalRow, type FiscalSubtotal } from "./reporteFiscal";
 
 export function record(value: unknown): Record<string, unknown> {
@@ -122,8 +122,10 @@ function typeLabel(h: FiscalHeader) {
   return `${comprobanteLabel(h.documento_tipo, h.clase_comprobante)}${[201, 206, 211].includes(h.tipo_comprobante) ? " FCE MiPyME" : ""}`;
 }
 
-function fiscalRow(header: FiscalHeader, lines: FiscalLine[], associated: Map<string, FiscalHeader>): FiscalRow {
+function fiscalRow(header: FiscalHeader, lines: FiscalLine[], associated: Map<string, FiscalHeader>, estado: FiscalScope["estado"]): FiscalRow {
   const obs: string[] = [];
+  const autorizada = estado === "AUTORIZADA";
+  if (!autorizada) obs.push(`Estado ARCA: ${FACTURA_ESTADO_LABEL[estado]} (sin autorización)`);
   let incomplete = false;
   const amount = (value: unknown, label: string) => {
     const parsed = fiscalCents(value);
@@ -205,7 +207,7 @@ function fiscalRow(header: FiscalHeader, lines: FiscalLine[], associated: Map<st
       if (!numberLabel(original)) obs.push("Número del comprobante asociado ausente");
     } else obs.push("Comprobante asociado no disponible en el tenant");
   } else if (header.documento_tipo !== "FACTURA") obs.push("Referencia de comprobante asociado ausente");
-  if (!header.autorizada_at) obs.push("Sin fecha de autorización: corte temporal por created_at; fecha de autorización desconocida");
+  if (autorizada && !header.autorizada_at) obs.push("Sin fecha de autorización: corte temporal por created_at; fecha de autorización desconocida");
   const sign = header.documento_tipo === "NOTA_CREDITO" ? -1 : 1;
   for (const key of FISCAL_MONEY_KEYS) {
     if (amounts[key] !== null) amounts[key] = amounts[key] === 0 ? 0 : sign * amounts[key]!;
@@ -216,9 +218,11 @@ function fiscalRow(header: FiscalHeader, lines: FiscalLine[], associated: Map<st
   };
   // Evaluate diagnostics before joining observations (argument/property evaluation order matters).
   const identity = {
-    fecha: date(header.fecha_comprobante, "comprobante"), numero: requiredText(numberLabel(header), "número"),
-    tipo: typeLabel(header), codigoArca: String(header.tipo_comprobante), cae: requiredText(header.cae, "CAE"),
-    caeVencimiento: date(header.cae_vencimiento, "vencimiento CAE"),
+    fecha: date(header.fecha_comprobante, "comprobante"),
+    numero: autorizada ? requiredText(numberLabel(header), "número") : numberLabel(header),
+    tipo: typeLabel(header), codigoArca: String(header.tipo_comprobante),
+    cae: autorizada ? requiredText(header.cae, "CAE") : text(header.cae),
+    caeVencimiento: autorizada || header.cae_vencimiento ? date(header.cae_vencimiento, "vencimiento CAE") : "",
     cuitEmisor: requiredText(emisor.cuit, "CUIT emisor"), receptor: requiredText(receptor.nombre, "nombre receptor"),
     documentoTipo: documentCode ? `${documentCode} - ${documentLabel ?? "Desconocido"}` : "",
     documentoNumero: requiredText(receptor.numeroDocumento, "documento receptor"),
@@ -342,7 +346,7 @@ export function buildFiscalReport(source: FiscalSource, tenantId: string, filter
   const entries = source.headers.map(h => ({
     header: h,
     lines: lines.get(h.id) ?? [],
-    row: fiscalRow(h, lines.get(h.id) ?? [], associated),
+    row: fiscalRow(h, lines.get(h.id) ?? [], associated, filters.estado),
   }));
   const rows = entries.map(e => e.row);
   const lineRows = buildFiscalLineRows(entries, source.productCategories, source.arregloCategories);

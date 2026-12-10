@@ -6,7 +6,8 @@ import Calendar from "@/app/components/ui/Calendar";
 import Dropdown from "@/app/components/ui/Dropdown";
 import IconInput from "@/app/components/ui/IconInput";
 import { parseCalendarDate, toISODateAppTimeZone } from "@/lib/fechas";
-import { fiscalFilename, parseFiscalFilters } from "@/lib/facturacion/reporteFiscal";
+import { DEFAULT_FISCAL_ESTADO, fiscalFilename, parseFiscalFilters } from "@/lib/facturacion/reporteFiscal";
+import { FACTURA_ESTADO_LABEL } from "@/lib/facturacion/types";
 import { comprasFiscalFilename, parseComprasFiscalFilters } from "@/lib/comprobantesRecibidos/reporteFiscal";
 import { COLOR } from "@/theme/theme";
 
@@ -17,7 +18,9 @@ type Filters = {
   format: "csv" | "xlsx";
   documentoTipo: string;
   origenTipo: string;
-  cuitEmisor: string;
+  estado: string;
+  cuitReceptor: string;
+  cuitProveedor: string;
   tipoOperacionCompra: string;
 };
 
@@ -25,6 +28,7 @@ const FORMATO_OPTIONS = [
   { value: "xlsx", label: "Excel (.xlsx), resumen y detalle" },
   { value: "csv", label: "CSV (.csv), detalle y totales" },
 ];
+const ESTADO_OPTIONS = Object.entries(FACTURA_ESTADO_LABEL).map(([value, label]) => ({ value, label }));
 
 function currentMonth() {
   const today = toISODateAppTimeZone();
@@ -49,7 +53,9 @@ export default function ReporteFiscalModal({
     format: "xlsx",
     documentoTipo: "",
     origenTipo: "",
-    cuitEmisor: "",
+    estado: DEFAULT_FISCAL_ESTADO,
+    cuitReceptor: "",
+    cuitProveedor: "",
     tipoOperacionCompra: "",
   }));
   const [submitting, setSubmitting] = useState(false);
@@ -66,7 +72,7 @@ export default function ReporteFiscalModal({
       if (isCompras) {
         const query = new URLSearchParams({ format: filters.format, desde: filters.desde, hasta: filters.hasta });
         if (filters.tipoOperacionCompra) query.set("tipoOperacion", filters.tipoOperacionCompra);
-        if (filters.cuitEmisor) query.set("cuitEmisor", filters.cuitEmisor);
+        if (filters.cuitProveedor) query.set("cuitEmisor", filters.cuitProveedor);
         const validated = parseComprasFiscalFilters(query);
         requestUrl = `/api/comprobantes-recibidos/export?${query}`;
         filename = comprasFiscalFilename(validated);
@@ -78,7 +84,8 @@ export default function ReporteFiscalModal({
           hasta: filters.hasta,
           documentoTipo: filters.documentoTipo,
           origenTipo: filters.origenTipo,
-          cuitEmisor: filters.cuitEmisor,
+          estado: filters.estado,
+          cuitReceptor: filters.cuitReceptor,
         });
         const validated = parseFiscalFilters(query);
         requestUrl = `/api/facturas/export?${query}`;
@@ -156,17 +163,13 @@ export default function ReporteFiscalModal({
 
         {isCompras ? (
           <p style={styles.scope}>
-            <strong>Documentos recibidos</strong><br />
-            Facturas A, B y C y retenciones asociadas a compras y gastos. El período inclusivo usa la fecha del documento; los importes se expresan en pesos argentinos, sin conversión. Las retenciones aparecen en una sección separada.
+            Facturas A, B y C y retenciones asociadas a compras y gastos. El período inclusivo usa la fecha del documento; los importes se expresan en pesos argentinos.
           </p>
         ) : (
           <p style={styles.scope}>
-            <strong>Comprobantes autorizados</strong><br />
-            Se incluyen únicamente los del ambiente configurado para facturación. Facturas, notas de crédito y débito de arreglos y ventas, incluidas las FCE. Período inclusivo por fecha del comprobante.
+            Facturas, notas de crédito y débito de arreglos y ventas, incluidas las FCE, del ambiente configurado para facturación. El período incluye ambas fechas y se aplica por fecha del comprobante.
           </p>
         )}
-        <p style={styles.help}>Este reporte usa sus propios filtros. CSV y Excel del listado descargan los filtros del listado.</p>
-
         <fieldset disabled={submitting} style={styles.fields}>
           <div style={styles.dates}>
             {(["desde", "hasta"] as const).map((key) => (
@@ -199,17 +202,17 @@ export default function ReporteFiscalModal({
                   ]}
                 />
               </Field>
-              <Field label="CUIT emisor / proveedor (opcional)">
+              <Field label="CUIT del proveedor (opcional)">
                 <IconInput
                   inputMode="numeric"
                   pattern="[0-9]*"
                   maxLength={11}
-                  placeholder="Todos los emisores"
-                  value={filters.cuitEmisor}
-                  aria-label="CUIT emisor / proveedor (opcional)"
+                  placeholder="Todos los proveedores"
+                  value={filters.cuitProveedor}
+                  aria-label="CUIT del proveedor (opcional)"
                   data-testid="reporte-fiscal-cuit-compras"
                   disabled={submitting}
-                  onChange={(event) => update("cuitEmisor", event.target.value.replace(/\D/g, "").slice(0, 11))}
+                  onChange={(event) => update("cuitProveedor", event.target.value.replace(/\D/g, "").slice(0, 11))}
                   wrapperStyle={styles.inputWrap}
                 />
               </Field>
@@ -247,17 +250,26 @@ export default function ReporteFiscalModal({
                   ]}
                 />
               </Field>
-              <Field label="CUIT emisor (opcional)">
+              <Field label="Estado fiscal">
+                <Dropdown
+                  ariaLabel="Estado fiscal"
+                  dataTestId="reporte-fiscal-estado"
+                  value={filters.estado}
+                  onChange={(value) => update("estado", value)}
+                  disabled={submitting}
+                  style={styles.dropdown}
+                  options={ESTADO_OPTIONS}
+                />
+              </Field>
+              <Field label="CUIT receptor (opcional)">
                 <IconInput
                   inputMode="numeric"
                   pattern="[0-9]*"
-                  maxLength={11}
-                  placeholder="Todos los emisores"
-                  value={filters.cuitEmisor}
-                  aria-label="CUIT emisor (opcional)"
-                  data-testid="reporte-fiscal-cuit-ventas"
+                  placeholder="Todos los receptores"
+                  value={filters.cuitReceptor}
+                  aria-label="CUIT receptor (opcional)"
                   disabled={submitting}
-                  onChange={(event) => update("cuitEmisor", event.target.value.replace(/\D/g, "").slice(0, 11))}
+                  onChange={(event) => update("cuitReceptor", event.target.value.replace(/\D/g, ""))}
                   wrapperStyle={styles.inputWrap}
                 />
               </Field>
@@ -281,6 +293,9 @@ export default function ReporteFiscalModal({
         ) : (
           <p style={styles.help}>Los desgloses desconocidos quedan vacíos y se explican en Observaciones.</p>
         )}
+        {!isCompras && filters.estado !== DEFAULT_FISCAL_ESTADO ? (
+          <p style={styles.help}>El archivo se genera para control interno con comprobantes sin autorización de ARCA.</p>
+        ) : null}
         {error ? <p role="alert" style={styles.error}>{error}</p> : null}
       </div>
     </Modal>

@@ -1,10 +1,8 @@
 "use client";
 
 import React from "react";
-import { css } from "@emotion/react";
 import { useEmpleados, getEmpleadoColor } from "@/app/providers/EmpleadosProvider";
 import { getInitials } from "@/lib/initials";
-import { BREAKPOINTS } from "@/theme/theme";
 import { formatArs } from "@/lib/format";
 
 type Props = {

@@ -1,10 +1,9 @@
 "use client";
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import type { AutocompleteOption } from "@/app/components/ui/Autocomplete";
 import Modal from "@/app/components/ui/Modal";
 import Calendar from "@/app/components/ui/Calendar";
-import { Arreglo, Vehiculo } from "@/model/types";
+import { Arreglo } from "@/model/types";
 import { useVehiculos } from "@/app/providers/VehiculosProvider";
 import { useArreglos } from "@/app/providers/ArreglosProvider";
 import { useCuentasFinancieras } from "@/app/providers/CuentasFinancierasProvider";
@@ -18,7 +17,6 @@ import CuentaFinancieraAutocomplete, {
 } from "@/app/components/finanzas/CuentaFinancieraAutocomplete";
 import { UpdateArregloInput } from "@/clients/arreglosClient";
 import { toDateInputFormat, toISODateAppTimeZone, toISODateTimeWithCurrentTime } from "@/lib/fechas";
-import { formatPatenteConMarcaYModelo } from "@/lib/vehiculos";
 import { useTenant } from "@/app/providers/TenantProvider";
 import { useModalMessage } from "@/app/providers/ModalMessageProvider";
 import { useToast } from "@/app/providers/ToastProvider";
@@ -93,7 +91,7 @@ export function requiresFinancialAccountForRepuestos(
 }
 
 export default function ArregloModal({ open, onClose, vehiculoId, initial, onSubmitSuccess, onPagoUpdated }: Props) {
-  const { vehiculos, fetchAll: fetchVehiculos } = useVehiculos();
+  const { fetchAll: fetchVehiculos } = useVehiculos();
   const { create, update, fetchById } = useArreglos();
   const { loading: isLoadingCuentas, createCuenta } = useCuentasFinancieras();
   const { tallerSeleccionadoId, hasPermission } = useTenant();
@@ -154,15 +152,6 @@ export default function ArregloModal({ open, onClose, vehiculoId, initial, onSub
       fetchVehiculos();
     }
   }, [vehiculoId, open, fetchVehiculos]);
-
-  const vehiculoOptions: AutocompleteOption[] = useMemo(
-    () =>
-      vehiculos.map((v: Vehiculo) => ({
-        value: String(v.id),
-        label: formatPatenteConMarcaYModelo(v),
-      })),
-    [vehiculos]
-  );
 
   const prevOpenRef = useRef(false);
   const originalArregloRef = useRef(initial);
@@ -461,7 +450,6 @@ export default function ArregloModal({ open, onClose, vehiculoId, initial, onSub
       <div>
         <ArregloFormFields
           vehiculoId={vehiculoId}
-          vehiculoOptions={vehiculoOptions}
           isEdit={isEdit}
           showFacturable={canUseBilling}
           showPreciosSinIva={isEdit || canEditPrices}

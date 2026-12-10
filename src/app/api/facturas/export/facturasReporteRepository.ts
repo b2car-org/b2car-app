@@ -104,8 +104,8 @@ async function fetchInBatches<T>(
 }
 
 /**
- * Immutable authorized headers: ascending (calendar date, UUID), authorization <= corte.
- * Legacy null autorizada_at uses created_at <= corte (the service warns about this).
+ * Headers: ascending (calendar date, UUID). Authorized records use the authorization cutoff,
+ * with created_at as the legacy fallback. Other states use the creation cutoff.
  * Lines and associated headers: ascending UUID in batches of 100 parent IDs, with RLS
  * plus explicit tenant predicates, including the inner parent join for lines.
  * Every traversal ends ONLY on an empty page, even if the server caps pages below 500.
@@ -119,14 +119,17 @@ export const facturasReporteRepository: FacturasReporteRepository = {
       let cursor: FiscalHeader | undefined;
       for (;;) {
         let query = client.from("facturas_electronicas").select(HEADER_COLUMNS)
-          .eq("tenant_id", tenantId).eq("estado", "AUTORIZADA").eq("ambiente", filters.ambiente)
+          .eq("tenant_id", tenantId).eq("estado", filters.estado).eq("ambiente", filters.ambiente)
           .in("origen_tipo", ["ARREGLO", "VENTA"])
           .in("documento_tipo", ["FACTURA", "NOTA_CREDITO", "NOTA_DEBITO"])
           .gte("fecha_comprobante", filters.desde).lte("fecha_comprobante", filters.hasta)
-          .or(`autorizada_at.lte.${corte},and(autorizada_at.is.null,created_at.lte.${corte})`)
           .order("fecha_comprobante", { ascending: true }).order("id", { ascending: true }).limit(PAGE_SIZE);
+        query = filters.estado === "AUTORIZADA"
+          ? query.or(`autorizada_at.lte.${corte},and(autorizada_at.is.null,created_at.lte.${corte})`)
+          : query.lte("created_at", corte);
         if (filters.documentoTipo) query = query.eq("documento_tipo", filters.documentoTipo);
         if (filters.origenTipo) query = query.eq("origen_tipo", filters.origenTipo);
+        if (filters.cuitReceptor) query = query.eq("receptor_snapshot->>numeroDocumento", filters.cuitReceptor);
         if (filters.cuitEmisor) query = query.eq("emisor_snapshot->>cuit", filters.cuitEmisor);
         if (cursor) query = query.or(`fecha_comprobante.gt.${cursor.fecha_comprobante},and(fecha_comprobante.eq.${cursor.fecha_comprobante},id.gt.${cursor.id})`);
         const { data, error } = await query;

@@ -1,5 +1,6 @@
 import { buildMultiSheetWorkbook, writeWorkbookBuffer } from "@/lib/excel/excelExportBuilder";
 import { FISCAL_COLUMNS, FISCAL_LINE_COLUMNS, FISCAL_MONEY_KEYS, type FiscalReport, type FiscalSubtotal } from "./reporteFiscal";
+import { FACTURA_ESTADO_LABEL } from "./types";
 
 /** Exact decimal text, including safe integers near the limit (no toFixed rounding). */
 export function fiscalDecimal(cents: number): string {
@@ -45,10 +46,17 @@ function subtotalRow(label: string, summary: FiscalSubtotal): Record<string, unk
 }
 
 export function buildFiscalWorkbook(report: FiscalReport) {
-  const summary = report.summary;
+  const { summary, filters } = report;
+  const filtros = [
+    `Documento: ${filters.documentoTipo ?? "Todos"}`,
+    `Origen: ${filters.origenTipo ?? "Todos"}`,
+    `Estado fiscal: ${FACTURA_ESTADO_LABEL[filters.estado]}`,
+    `CUIT receptor: ${filters.cuitReceptor ?? "Todos"}`,
+  ];
+  if (filters.cuitEmisor) filtros.push(`CUIT emisor: ${filters.cuitEmisor}`);
   const rows: Record<string, unknown>[] = [
-    { concepto: "Período inclusivo", detalle: `${report.filters.desde} a ${report.filters.hasta}` },
-    { concepto: "Filtros", detalle: `Documento: ${report.filters.documentoTipo ?? "Todos"}; Origen: ${report.filters.origenTipo ?? "Todos"}; CUIT: ${report.filters.cuitEmisor ?? "Todos"}` },
+    { concepto: "Período inclusivo", detalle: `${filters.desde} a ${filters.hasta}` },
+    { concepto: "Filtros", detalle: filtros.join("; ") },
     { concepto: "Facturas", cantidad: summary.facturas }, { concepto: "Notas de crédito", cantidad: summary.nc }, { concepto: "Notas de débito", cantidad: summary.nd },
     { concepto: "Desgloses incompletos", cantidad: summary.incompletos },
     subtotalRow("Total del detalle", summary),

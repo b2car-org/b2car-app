@@ -18,8 +18,10 @@ describe("FacturasFiltersModal", () => {
     const onClose = vi.fn();
     render(<FacturasFiltersModal open initial={initial} onApply={onApply} onClose={onClose} />);
 
-    await user.selectOptions(screen.getByTestId("facturas-filter-estado"), "AUTORIZADA");
-    await user.selectOptions(screen.getByTestId("facturas-filter-ambiente"), "PRODUCCION");
+    await user.click(screen.getByRole("button", { name: "Estado fiscal" }));
+    await user.click(screen.getByRole("option", { name: "Autorizada" }));
+    await user.click(screen.getByRole("button", { name: "Ambiente" }));
+    await user.click(screen.getByRole("option", { name: "Producción" }));
     await selectCalendarDate(user, "facturas-filter-desde", "2026-09-01");
     await selectCalendarDate(user, "facturas-filter-hasta", "2026-09-30");
     await user.click(screen.getByTestId("modal-submit"));
@@ -53,7 +55,7 @@ describe("FacturasFiltersModal", () => {
       />,
     );
 
-    await user.click(screen.getByRole("button", { name: "Limpiar fecha desde" }));
+    await user.click(screen.getByTestId("facturas-filter-desde-clear"));
     await user.click(screen.getByTestId("modal-submit"));
 
     expect(onApply).toHaveBeenCalledWith({ ...initial, desde: "", hasta: "2026-09-30" });

@@ -52,6 +52,7 @@ export default function TenantBrand({
           ...styles?.container,
         }}
       >
+        {/* eslint-disable-next-line @next/next/no-img-element -- El logo se sirve desde una ruta autenticada y su tamaño intrínseco depende del archivo. */}
         <img
           src={logoUrl}
           alt={displayName || "Logo del negocio"}

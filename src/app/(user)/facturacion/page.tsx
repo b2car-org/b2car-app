@@ -3,7 +3,7 @@
 import { Suspense, useCallback, useDeferredValue, useEffect, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { css } from "@emotion/react";
-import { Download, FileSpreadsheet, Plus, ReceiptText } from "lucide-react";
+import { FileSpreadsheet, Plus, ReceiptText } from "lucide-react";
 import ScreenHeader from "@/app/components/ui/ScreenHeader";
 import Button from "@/app/components/ui/Button";
 import Card from "@/app/components/ui/Card";
@@ -81,9 +81,8 @@ function DocumentacionContent() {
   const soloRemitos = tipo === "REMITO";
   // Facturas y retenciones de proveedores: carga manual, sin estado ARCA ni ambiente de emisión.
   const soloRecibidos = tipo === "RECIBIDO";
-  const puedeVerEmitidos = hasPermission(Permission.FacturasView);
   const puedeVerRecibidos = hasPermission(Permission.ComprobantesRecibidosView);
-  const puedeVerReporteVentas = puedeVerEmitidos;
+  const puedeVerReporteVentas = hasPermission(Permission.FacturasView);
   const puedeVerReporteCompras = puedeVerRecibidos;
 
   const load = useCallback(async (signal?: AbortSignal) => {
@@ -115,18 +114,6 @@ function DocumentacionContent() {
     void load(controller.signal);
     return () => controller.abort();
   }, [load]);
-
-  /** La exportación cubre solo comprobantes fiscales, con los mismos filtros aplicados. */
-  const exportUrl = (format: "csv" | "xlsx") => {
-    const query = new URLSearchParams({ format });
-    if (applied.estado) query.set("estado", applied.estado);
-    if (applied.ambiente) query.set("ambiente", applied.ambiente);
-    if (tipo && !soloRemitos) query.set("documentoTipo", tipo);
-    if (applied.desde) query.set("desde", applied.desde);
-    if (applied.hasta) query.set("hasta", applied.hasta);
-    if (deferredSearch) query.set("search", deferredSearch);
-    return `/api/facturas/export?${query}`;
-  };
 
   const cambiarTipo = (next: FacturaDocumentoTipoFilter) => {
     setPage(1);
@@ -216,12 +203,6 @@ function DocumentacionContent() {
           <span style={styles.count}>{result.total} documento{result.total === 1 ? "" : "s"}</span>
         </div>
         <div style={styles.actions}>
-          {!puedeVerEmitidos || soloRemitos || soloRecibidos ? null : (
-            <>
-              <a href={exportUrl("csv")} style={styles.exportLink} title="Exporta los comprobantes fiscales con los filtros aplicados"><Download size={16} /> CSV</a>
-              <a href={exportUrl("xlsx")} style={styles.exportLink} title="Exporta los comprobantes fiscales con los filtros aplicados"><FileSpreadsheet size={16} /> Excel</a>
-            </>
-          )}
           {puedeVerReporteVentas || puedeVerReporteCompras ? <Button text="Reporte fiscal" icon={<FileSpreadsheet size={16} />} onClick={() => setReporteFiscalOpen(true)} style={styles.reporteButton} hideTextOnMobile={false} outline /> : null}
           {hasPermission(Permission.FacturasEdit) ? (
             <Button
@@ -300,7 +281,6 @@ const styles = {
   toolbar: { display: "flex", justifyContent: "space-between", alignItems: "end", gap: 12, margin: "24px 0 12px", flexWrap: "wrap" as const },
   count: { color: COLOR.TEXT.SECONDARY, fontSize: 13 },
   actions: { display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" as const },
-  exportLink: { display: "inline-flex", alignItems: "center", boxSizing: "border-box" as const, height: 36, gap: 6, textDecoration: "none", color: COLOR.TEXT.PRIMARY, border: `1px solid ${COLOR.BORDER.SUBTLE}`, borderRadius: 8, padding: "0 11px", fontSize: 13, fontWeight: 600 },
   newButton: { height: 36, fontSize: 14 },
   reporteButton: { height: 36, fontSize: 14 },
   subChips: css({ display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap" }),

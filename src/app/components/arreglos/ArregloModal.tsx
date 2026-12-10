@@ -43,7 +43,6 @@ type Props = {
   open: boolean;
   vehiculoId?: number | string;
   initial?: Arreglo | null;
-  facturaEstado?: string;
   onClose: (updated?: boolean) => void;
   onSubmitSuccess?: (arreglo: Arreglo) => void;
   onPagoUpdated?: (arreglo: Arreglo) => void;
@@ -93,7 +92,7 @@ export function requiresFinancialAccountForRepuestos(
   });
 }
 
-export default function ArregloModal({ open, onClose, vehiculoId, initial, facturaEstado, onSubmitSuccess, onPagoUpdated }: Props) {
+export default function ArregloModal({ open, onClose, vehiculoId, initial, onSubmitSuccess, onPagoUpdated }: Props) {
   const { vehiculos, fetchAll: fetchVehiculos } = useVehiculos();
   const { create, update, fetchById } = useArreglos();
   const { loading: isLoadingCuentas, createCuenta } = useCuentasFinancieras();
@@ -137,8 +136,6 @@ export default function ArregloModal({ open, onClose, vehiculoId, initial, factu
   const [estaPago, setEstaPago] = useState<boolean>(!!initial?.esta_pago);
   const [isCobroOpen, setIsCobroOpen] = useState(false);
   const [pagoActualizado, setPagoActualizado] = useState<Arreglo | null>(null);
-  const estadoFiscal = facturaEstado ?? initial?.factura_electronica?.estado;
-  const estadoBloqueado = estadoFiscal === "AUTORIZADA" || estadoFiscal === "ENVIANDO" || estadoFiscal === "INCIERTA";
   const [preciosIncluyenIva, setPreciosIncluyenIva] = useState(initial?.precios_incluyen_iva ?? true);
   const [esFacturable, setEsFacturable] = useState<boolean>(initial?.es_facturable !== false);
   const [cuentaFinancieraId, setCuentaFinancieraId] = useState("");
@@ -232,7 +229,7 @@ export default function ArregloModal({ open, onClose, vehiculoId, initial, factu
 
   const arregloPago = pagoActualizado ?? initial;
   const fieldValues: ArregloFormFieldsValues = {
-    estado: estadoBloqueado ? initial?.estado ?? estado : estado,
+    estado,
     fecha: isEdit ? fechaInicial : fecha,
     km,
     combustible,
@@ -308,7 +305,7 @@ export default function ArregloModal({ open, onClose, vehiculoId, initial, factu
       if (isEdit && initial?.id) {
         const original = originalArregloRef.current ?? initial;
         const payload: UpdateArregloInput = {};
-        if (!estadoBloqueado && estado !== original.estado) payload.estado = estado;
+        if (estado !== original.estado) payload.estado = estado;
         if (km !== String(original.kilometraje_leido ?? "")) {
           payload.kilometraje_leido = Number(km) || 0;
         }
@@ -472,7 +469,6 @@ export default function ArregloModal({ open, onClose, vehiculoId, initial, factu
           submitting={submitting}
           tallerId={tallerSeleccionadoId ?? null}
           persistedEstado={initial?.estado}
-          estadoBloqueado={estadoBloqueado}
           pago={arregloPago}
           onOpenCobro={canCobros && isEdit && initial?.estado !== "PRESUPUESTO" && !submitting
             ? () => setIsCobroOpen(true)

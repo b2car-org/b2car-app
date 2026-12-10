@@ -90,7 +90,6 @@ type Props = {
   submitting: boolean;
   tallerId: string | null;
   persistedEstado?: EstadoArreglo;
-  estadoBloqueado?: boolean;
   pago?: Pick<Arreglo, "precio_final" | "total_cobrado" | "saldo_pendiente"> | null;
   onOpenCobro?: () => void;
   values: ArregloFormFieldsValues;
@@ -135,7 +134,6 @@ export default function ArregloFormFields({
   submitting,
   tallerId,
   persistedEstado,
-  estadoBloqueado = false,
   pago,
   onOpenCobro,
   values,
@@ -441,13 +439,13 @@ export default function ArregloFormFields({
           </div>
         )}
 
-        <div style={styles.field} title={estadoBloqueado ? "El estado está protegido por la factura del arreglo." : undefined}>
+        <div style={styles.field}>
           <label style={styles.label}>Estado</label>
           <ArregloEstadoBadge
             estado={values.estado}
             variant="field"
             allowPresupuesto={!isEdit || (persistedEstado ?? values.estado) === "PRESUPUESTO"}
-            disabled={submitting || estadoBloqueado}
+            disabled={submitting}
             onStateChange={(next) => {
               onValuesChange({
                 estado: next,

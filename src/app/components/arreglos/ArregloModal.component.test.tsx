@@ -95,7 +95,7 @@ describe("ArregloModal", () => {
     mocks.hasPermission.mockReturnValue(true);
   });
 
-  it("guarda solo el kilometraje al editar un arreglo totalmente pagado", async () => {
+  it("guarda el estado y el kilometraje al editar un arreglo facturado y totalmente pagado", async () => {
     const initial = {
       id: "arr-1",
       estado: "TERMINADO",
@@ -108,9 +108,11 @@ describe("ArregloModal", () => {
       esta_pago: true,
       precios_incluyen_iva: true,
       es_facturable: true,
+      factura_electronica: { estado: "AUTORIZADA" },
     } as Arreglo;
     const recargado = { ...initial, observaciones: "Observaciones actualizadas desde otra sesión" };
-    const actualizado = { ...recargado, kilometraje_leido: 51000 };
+    const cambios = { estado: "EN_PROGRESO", kilometraje_leido: 51000 } as const;
+    const actualizado = { ...recargado, ...cambios };
     mocks.update.mockResolvedValueOnce(actualizado);
     const onSubmitSuccess = vi.fn();
     const onClose = vi.fn();
@@ -120,14 +122,14 @@ describe("ArregloModal", () => {
         open
         vehiculoId="veh-1"
         initial={initial}
-        facturaEstado="AUTORIZADA"
         onClose={onClose}
         onSubmitSuccess={onSubmitSuccess}
       />
     );
 
     expect(screen.getByTestId("toggle-iva")).toBeDisabled();
-    expect(screen.getByTestId("arreglo-estado-badge")).toBeDisabled();
+    fireEvent.click(screen.getByTestId("arreglo-estado-badge"));
+    fireEvent.click(screen.getByTestId("arreglo-estado-option-EN_PROGRESO"));
     expect(screen.queryByTestId("arreglo-cuenta-financiera")).not.toBeInTheDocument();
     fireEvent.change(screen.getByPlaceholderText("123456"), { target: { value: "51000" } });
     rerender(
@@ -135,7 +137,6 @@ describe("ArregloModal", () => {
         open
         vehiculoId="veh-1"
         initial={recargado}
-        facturaEstado="AUTORIZADA"
         onClose={onClose}
         onSubmitSuccess={onSubmitSuccess}
       />
@@ -145,7 +146,7 @@ describe("ArregloModal", () => {
     fireEvent.click(guardar);
 
     await waitFor(() => expect(onSubmitSuccess).toHaveBeenCalledWith(actualizado));
-    expect(mocks.update).toHaveBeenCalledExactlyOnceWith("arr-1", { kilometraje_leido: 51000 });
+    expect(mocks.update).toHaveBeenCalledExactlyOnceWith("arr-1", cambios);
     expect(mocks.create).not.toHaveBeenCalled();
   });
 

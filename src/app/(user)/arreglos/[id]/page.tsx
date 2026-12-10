@@ -741,7 +741,6 @@ export default function ArregloDetailsPage() {
           onPagoUpdated={handleArregloChange}
           vehiculoId={arreglo.vehiculo.id}
           initial={arreglo}
-          facturaEstado={facturaElectronica?.estado}
         />
       )}
       <CuentaCompraAutomaticaModal

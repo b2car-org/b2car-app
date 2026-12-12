@@ -1,6 +1,12 @@
+import type { Cell, Worksheet } from "exceljs";
 import { buildMultiSheetWorkbook, writeWorkbookBuffer } from "@/lib/excel/excelExportBuilder";
+import { formatNumberAr } from "@/lib/format";
 import { FISCAL_COLUMNS, FISCAL_LINE_COLUMNS, FISCAL_MONEY_KEYS, type FiscalReport, type FiscalSubtotal } from "./reporteFiscal";
 import { FACTURA_ESTADO_LABEL } from "./types";
+
+const EXCEL_MAX_COLUMN_WIDTH = 255;
+const MONEY_FORMAT = "#,##0.00";
+const QUANTITY_FORMAT = "#,##0.####";
 
 /** Exact decimal text, including safe integers near the limit (no toFixed rounding). */
 export function fiscalDecimal(cents: number): string {
@@ -45,6 +51,59 @@ function subtotalRow(label: string, summary: FiscalSubtotal): Record<string, unk
   };
 }
 
+function cellDisplayText(cell: Cell): string {
+  if (cell.value instanceof Date) return "00/00/0000";
+  if (typeof cell.value !== "number") return cell.text;
+  if (cell.numFmt === MONEY_FORMAT) return formatNumberAr(cell.value, { minDecimals: 2 });
+  if (cell.numFmt === QUANTITY_FORMAT) return formatNumberAr(cell.value, { maxDecimals: 4 });
+  return cell.text;
+}
+
+function formatFiscalSummary(sheet: Worksheet) {
+  sheet.getRow(1).height = 42;
+  sheet.getRow(1).eachCell(cell => { cell.alignment = { vertical: "middle", wrapText: true }; });
+  sheet.eachRow((row, index) => {
+    if (index === 1) return;
+    let height = 18;
+    row.eachCell((cell, column) => {
+      if (typeof cell.value !== "string") return;
+      cell.alignment = { vertical: "top", wrapText: true };
+      const width = sheet.getColumn(column).width ?? 20;
+      const lines = cell.value.split(/\r\n|\r|\n/).reduce((n, part) => n + Math.max(1, Math.ceil(part.length / (width - 2))), 0);
+      height = Math.max(height, Math.min(300, lines * 15));
+    });
+    row.height = height;
+  });
+}
+
+function fitFiscalSheet(sheet: Worksheet) {
+  const widths = sheet.columns.map(() => 0);
+  sheet.eachRow((row, index) => {
+    if (index > 1) row.height = 18;
+    const padding = index === 1 ? 5 : 3;
+    row.eachCell((cell, column) => {
+      const value = cell.value;
+      if (value === "") return;
+      if (typeof value === "string" && /[\r\n]/.test(value)) {
+        cell.value = value.replace(/(?:\r\n?|\n)+/g, " ");
+      }
+      // Excel measures columns in digit widths. Allow extra room for wider glyphs.
+      const length = cellDisplayText(cell).replace(/[MWmw@%&]|[^\p{ASCII}\p{Script=Latin}]/gu, "00").length;
+      const width = Math.ceil(length * 1.15) + padding;
+      widths[column - 1] = Math.max(widths[column - 1], width);
+      cell.alignment = {
+        horizontal: "center",
+        vertical: "middle",
+        wrapText: false,
+        shrinkToFit: width > EXCEL_MAX_COLUMN_WIDTH,
+      };
+    });
+  });
+  sheet.columns.forEach((column, index) => {
+    column.width = Math.min(widths[index], EXCEL_MAX_COLUMN_WIDTH);
+  });
+}
+
 export function buildFiscalWorkbook(report: FiscalReport) {
   const { summary, filters } = report;
   const filtros = [
@@ -73,14 +132,14 @@ export function buildFiscalWorkbook(report: FiscalReport) {
         { key: "concepto", header: "Concepto", width: 28 }, { key: "detalle", header: "Detalle", width: 65 },
         { key: "cuit", header: "CUIT emisor", numFmt: "@" }, { key: "clase", header: "Clase", width: 10 },
         { key: "cantidad", header: "Cantidad", width: 12 },
-        ...FISCAL_COLUMNS.filter(c => c.kind === "money").map(c => ({ key: c.key, header: c.header, width: 23, numFmt: "#,##0.00" })),
+        ...FISCAL_COLUMNS.filter(c => c.kind === "money").map(c => ({ key: c.key, header: c.header, width: 23, numFmt: MONEY_FORMAT })),
         { key: "observaciones", header: "Calidad del subtotal", width: 70 },
       ], rows,
     },
     {
       name: "Comprobantes", columns: FISCAL_COLUMNS.map(column => ({
-        key: column.key, header: column.header, width: column.key === "observaciones" ? 80 : column.kind === "money" ? 23 : 26,
-        numFmt: column.kind === "money" ? "#,##0.00" : column.kind === "date" ? "dd/mm/yyyy" : "@",
+        key: column.key, header: column.header,
+        numFmt: column.kind === "money" ? MONEY_FORMAT : column.kind === "date" ? "dd/mm/yyyy" : "@",
         value: row => {
           const value = row[column.key];
           if (column.kind === "money") return excelMoney(value as number | null);
@@ -94,10 +153,9 @@ export function buildFiscalWorkbook(report: FiscalReport) {
       name: "Detalle de conceptos", columns: FISCAL_LINE_COLUMNS.map(column => ({
         key: column.key,
         header: column.header,
-        width: column.key === "producto" ? 38 : column.key === "cliente" || column.key === "categoria" ? 28 : column.kind === "money" ? 18 : 20,
-        numFmt: column.kind === "money" ? "#,##0.00"
+        numFmt: column.kind === "money" ? MONEY_FORMAT
           : column.kind === "date" ? "dd/mm/yyyy"
-          : column.kind === "number" ? "#,##0.####"
+          : column.kind === "number" ? QUANTITY_FORMAT
           : column.kind === "percent" ? "0.##"
           : "@",
         value: row => {
@@ -110,22 +168,9 @@ export function buildFiscalWorkbook(report: FiscalReport) {
       })), rows: report.lineRows,
     },
   ] });
-  for (const sheet of workbook.worksheets) {
-    sheet.getRow(1).height = 42;
-    sheet.getRow(1).eachCell(cell => { cell.alignment = { vertical: "middle", wrapText: true }; });
-    sheet.eachRow((row, index) => {
-      if (index === 1) return;
-      let height = 18;
-      row.eachCell((cell, column) => {
-        if (typeof cell.value !== "string") return;
-        cell.alignment = { vertical: "top", wrapText: true };
-        const width = sheet.getColumn(column).width ?? 20;
-        const lines = cell.value.split(/\r\n|\r|\n/).reduce((n, part) => n + Math.max(1, Math.ceil(part.length / (width - 2))), 0);
-        height = Math.max(height, Math.min(300, lines * 15));
-      });
-      row.height = height;
-    });
-  }
+  const [summarySheet, ...detailSheets] = workbook.worksheets;
+  formatFiscalSummary(summarySheet);
+  detailSheets.forEach(fitFiscalSheet);
   return workbook;
 }
 export async function serializeFiscalXlsx(report: FiscalReport): Promise<ArrayBuffer> {

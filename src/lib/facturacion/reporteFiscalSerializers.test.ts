@@ -86,8 +86,7 @@ describe("archivos fiscales", () => {
     expect(typeof sheet.getCell(2, col("receptor")).value).toBe("string");
     expect(sheet.getCell(2, col("fecha")).value).toEqual(new Date("2026-10-31T00:00:00.000Z"));
     expect(sheet.getCell(2, col("fecha")).numFmt).toBe("dd/mm/yyyy");
-    expect(sheet.getRow(1).height).toBe(42);
-    expect(sheet.getCell(1, col("impuestosNacionales")).alignment.wrapText).toBe(true);
+    expect(sheet.getRow(1).height).toBe(24);
     expect(sheet.views[0]).toMatchObject({ state: "frozen", ySplit: 1 });
     expect(sheet.autoFilter).toBe("A1:Y1");
     expect(sheet.getCell(7, col("base21")).value).toBeNull();
@@ -106,7 +105,46 @@ describe("archivos fiscales", () => {
     expect(linesSheet.getCell(2, lineCol("fecha")).value).toEqual(new Date("2026-10-31T00:00:00.000Z"));
     expect(fiscalFilename(report.filters)).toBe("reporte-fiscal-ventas-2026-10-01_2026-10-31.xlsx");
   });
-  it("CSV y XLSX expresan el mismo detalle, incluidas excepciones y desconocidos", async () => {
+  it("ajusta las hojas de detalle y conserva el formato del Resumen", async () => {
+    const report = buildFiscalReport(sample(), "tenant-a", fiscalTestFilters, fiscalTestCorte);
+    const receptor = "Distribuidora Mayorista del Centro y de la Patagonia";
+    const producto = "Cambio de amortiguadores delanteros y revisión completa de la suspensión";
+    const observaciones = "Observación de prueba. ".repeat(15);
+    Object.assign(report.rows[0], { receptor: receptor.replace(" y ", "\r\ny "), observaciones, total: 123_456_789_012_345 });
+    report.lineRows[0].producto = producto;
+
+    const workbook = await readXlsx(await serializeFiscalXlsx(report));
+    const sheet = workbook.getWorksheet("Comprobantes")!;
+    const col = (key: string) => FISCAL_COLUMNS.findIndex(column => column.key === key) + 1;
+    const productCol = FISCAL_LINE_COLUMNS.findIndex(column => column.key === "producto") + 1;
+    const summary = workbook.getWorksheet("Resumen")!;
+    const concepts = workbook.getWorksheet("Detalle de conceptos")!;
+
+    expect(sheet.getCell(2, col("receptor")).value).toBe(receptor);
+    expect(sheet.getColumn(col("receptor")).width).toBeGreaterThan(receptor.length);
+    expect(sheet.getColumn(col("total")).width).toBeGreaterThan("1.234.567.890.123,45".length);
+    expect(sheet.getColumn(col("impuestosNacionales")).width).toBeGreaterThan("Otros impuestos nacionales informados".length);
+    expect(concepts.getColumn(productCol).width).toBeGreaterThan(producto.length);
+    expect(sheet.getColumn(col("observaciones")).width).toBe(255);
+    expect(sheet.getCell(2, col("observaciones")).alignment.shrinkToFit).toBe(true);
+
+    expect(summary.columns.map(column => column.width)).toEqual([
+      28, 65, 20, 10, 12, ...FISCAL_MONEY_KEYS.map(() => 23), 70,
+    ]);
+    expect(summary.getRow(1).height).toBe(42);
+    expect(summary.getCell("B1").alignment).toEqual({ vertical: "middle", wrapText: true });
+    expect(summary.getCell("B2").alignment).toEqual({ vertical: "top", wrapText: true });
+    expect(summary.getRow(summary.rowCount).height).toBe(60);
+
+    for (const worksheet of [sheet, concepts]) {
+      worksheet.eachRow(row => row.eachCell(cell => {
+        if (cell.value === "") return;
+        expect(cell.alignment).toMatchObject({ horizontal: "center", vertical: "middle" });
+        expect(cell.alignment.wrapText).not.toBe(true);
+      }));
+    }
+  });
+  it("CSV y XLSX expresan el mismo detalle y el XLSX muestra el texto en una línea", async () => {
     const report = buildFiscalReport(sample(), "tenant-a", fiscalTestFilters, fiscalTestCorte);
     const csv = await readCsv(serializeFiscalCsv(report));
     const xlsx = (await readXlsx(await serializeFiscalXlsx(report))).getWorksheet("Comprobantes")!;
@@ -125,7 +163,8 @@ describe("archivos fiscales", () => {
           expect(csvValue).toBe(original);
           expect(excelValue).toEqual(original ? new Date(`${original}T00:00:00.000Z`) : null);
         } else {
-          expect(csvValue).toBe(protectFiscalText(original)); expect(excelValue).toBe(original);
+          expect(csvValue).toBe(protectFiscalText(original));
+          expect(excelValue).toBe(String(original ?? "").replace(/(?:\r\n?|\n)+/g, " "));
         }
       }
     }
